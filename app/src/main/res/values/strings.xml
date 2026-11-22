@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">RuhZena</string>
+    <string name="widget_next_prayer_desc">Next Salah countdown &amp; time</string>
+    <string name="widget_hydration_desc">Daily hydration tracker with quick +250ml</string>
+    <string name="widget_tasbih_desc">Quick Tasbih counter</string>
+    <string name="widget_daily_ayah_desc">Daily Quranic reminder</string>
+    <string name="auth_cloud_emblem_desc">RuhZena Cloud Sync</string>
+    <string name="auth_welcome_title">Sign in to RuhZena</string>
+    <string name="auth_welcome_subtitle">Sync your Quran progress, habits, journal, workouts, and bookmarks securely across devices with Firebase.</string>
+    <string name="auth_benefit_sync_title">Seamless Cloud Sync</string>
+    <string name="auth_benefit_sync_desc">Keep your Tasbih, Quran bookmark, habits, and wellness logs automatically backed up.</string>
+    <string name="auth_benefit_private_title">Private to Your Account</string>
+    <string name="auth_benefit_private_desc">Protected by zero-trust Firestore security rules so only you can access your records.</string>
+    <string name="auth_benefit_backup_title">Offline-First &amp; Reliable</string>
+    <string name="auth_benefit_backup_desc">Everything works offline on your device and syncs smoothly whenever you are connected.</string>
+    <string name="auth_sign_in_with_google">Sign in with Google</string>
+    <string name="auth_signing_in_label">Signing in…</string>
+    <string name="auth_no_google_account_error">No Google account found on this device. Please add one in Settings and try again.</string>
+    <string name="cloud_account_section_title">Firebase Cloud Account</string>
+    <string name="cloud_sync_now_action">Sync Now</string>
+    <string name="cloud_syncing_label">Syncing…</string>
+    <string name="cloud_synced_badge">Cloud Synced</string>
+    <string name="cloud_sign_out_action">Sign Out</string>
+</resources>

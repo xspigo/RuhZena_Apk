@@ -1,0 +1,413 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (RuhZena)
+// ===============================================================
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - userId: string (immutable, == userId)
+//   - displayName: string (0..80)
+//   - email: string (0..120)
+//   - language: string ('ENGLISH' | 'BANGLA' | 'ARABIC')
+//   - characterGender: string ('' | 'MALE' | 'FEMALE')
+//   - hydrationGoalMl: int (500..10000)
+//   - tasbihTotalCount: int (>= 0)
+//   - lastReadSurah: int (1..114)
+//   - lastReadAyah: int (1..286)
+//   - createdAt: timestamp (immutable, <= request.time)
+//   - updatedAt: timestamp (<= request.time)
+//
+// Subcollection: /users/{userId}/habits/{habitId}
+// Fields: userId, title, category, currentStreak, bestStreak, lastCompletedDate, recoveryNote, createdAt, updatedAt
+//
+// Subcollection: /users/{userId}/journal/{entryId}
+// Fields: userId, title, content, mood, achievement, dateKey, createdAt, updatedAt
+//
+// Subcollection: /users/{userId}/workouts/{workoutId}
+// Fields: userId, routineTitle, exercisesCompleted, durationMinutes, estimatedCalories, dateKey, createdAt, updatedAt
+//
+// Subcollection: /users/{userId}/water_logs/{logId}
+// Fields: userId, amountMl, dateKey, createdAt, updatedAt
+//
+// Subcollection: /users/{userId}/bookmarks/{bookmarkId}
+// Fields: userId, itemType, title, subtitle, arabicText, surahNumber, ayahNumber, createdAt, updatedAt
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // ---------------------------------------------------------
+    // Domain Validators
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'displayName',
+        'email',
+        'language',
+        'characterGender',
+        'hydrationGoalMl',
+        'tasbihTotalCount',
+        'lastReadSurah',
+        'lastReadAyah',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'displayName',
+        'email',
+        'language',
+        'characterGender',
+        'hydrationGoalMl',
+        'tasbihTotalCount',
+        'lastReadSurah',
+        'lastReadAyah',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isBoundedString(data.displayName, 80)
+      && isBoundedString(data.email, 120)
+      && data.language in ['ENGLISH', 'BANGLA', 'ARABIC']
+      && data.characterGender in ['', 'MALE', 'FEMALE']
+      && data.hydrationGoalMl is int && data.hydrationGoalMl >= 500 && data.hydrationGoalMl <= 10000
+      && data.tasbihTotalCount is int && data.tasbihTotalCount >= 0 && data.tasbihTotalCount <= 10000000
+      && data.lastReadSurah is int && data.lastReadSurah >= 1 && data.lastReadSurah <= 114
+      && data.lastReadAyah is int && data.lastReadAyah >= 1 && data.lastReadAyah <= 286
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHabit(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'title',
+        'category',
+        'currentStreak',
+        'bestStreak',
+        'lastCompletedDate',
+        'recoveryNote',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'title',
+        'category',
+        'currentStreak',
+        'bestStreak',
+        'lastCompletedDate',
+        'recoveryNote',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.title, 120)
+      && data.category in ['Spirituality', 'Health', 'Discipline', 'Learning']
+      && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 100000
+      && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 100000
+      && isBoundedString(data.lastCompletedDate, 16)
+      && isBoundedString(data.recoveryNote, 500)
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJournalEntry(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'title',
+        'content',
+        'mood',
+        'achievement',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'title',
+        'content',
+        'mood',
+        'achievement',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.title, 150)
+      && isNonEmptyString(data.content, 4000)
+      && isNonEmptyString(data.mood, 40)
+      && isBoundedString(data.achievement, 300)
+      && isNonEmptyString(data.dateKey, 16)
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutLog(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'routineTitle',
+        'exercisesCompleted',
+        'durationMinutes',
+        'estimatedCalories',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'routineTitle',
+        'exercisesCompleted',
+        'durationMinutes',
+        'estimatedCalories',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.routineTitle, 120)
+      && data.exercisesCompleted is int && data.exercisesCompleted >= 0 && data.exercisesCompleted <= 200
+      && data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 600
+      && data.estimatedCalories is int && data.estimatedCalories >= 0 && data.estimatedCalories <= 5000
+      && isNonEmptyString(data.dateKey, 16)
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWaterLog(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'amountMl',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'amountMl',
+        'dateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && data.amountMl is int && data.amountMl >= 1 && data.amountMl <= 5000
+      && isNonEmptyString(data.dateKey, 16)
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'itemType',
+        'title',
+        'subtitle',
+        'arabicText',
+        'surahNumber',
+        'ayahNumber',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'itemType',
+        'title',
+        'subtitle',
+        'arabicText',
+        'surahNumber',
+        'ayahNumber',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && data.itemType in ['QURAN', 'DUA', 'ADHKAR', 'LESSON']
+      && isNonEmptyString(data.title, 160)
+      && isBoundedString(data.subtitle, 300)
+      && isBoundedString(data.arabicText, 2000)
+      && data.surahNumber is int && data.surahNumber >= 0 && data.surahNumber <= 114
+      && data.ayahNumber is int && data.ayahNumber >= 0 && data.ayahNumber <= 286
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    // ---------------------------------------------------------
+    // User Profile & Private Subcollections
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow list: if false;
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId)
+                    && isValidId(userId)
+                    && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId)
+                    && isValidId(userId)
+                    && isValidUserProfile(incoming(), userId)
+                    && incoming().userId == existing().userId
+                    && incoming().createdAt == existing().createdAt
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName',
+                         'email',
+                         'language',
+                         'characterGender',
+                         'hydrationGoalMl',
+                         'tasbihTotalCount',
+                         'lastReadSurah',
+                         'lastReadAyah',
+                         'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /habits/{habitId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(habitId);
+        allow create: if isOwner(userId)
+                      && isValidId(habitId)
+                      && isValidHabit(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(habitId)
+                      && isValidHabit(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title',
+                           'category',
+                           'currentStreak',
+                           'bestStreak',
+                           'lastCompletedDate',
+                           'recoveryNote',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(habitId);
+      }
+
+      match /journal/{entryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow create: if isOwner(userId)
+                      && isValidId(entryId)
+                      && isValidJournalEntry(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(entryId)
+                      && isValidJournalEntry(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title',
+                           'content',
+                           'mood',
+                           'achievement',
+                           'dateKey',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /workouts/{workoutId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(workoutId);
+        allow create: if isOwner(userId)
+                      && isValidId(workoutId)
+                      && isValidWorkoutLog(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(workoutId)
+                      && isValidWorkoutLog(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'routineTitle',
+                           'exercisesCompleted',
+                           'durationMinutes',
+                           'estimatedCalories',
+                           'dateKey',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(workoutId);
+      }
+
+      match /water_logs/{logId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow create: if isOwner(userId)
+                      && isValidId(logId)
+                      && isValidWaterLog(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(logId)
+                      && isValidWaterLog(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'amountMl',
+                           'dateKey',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow create: if isOwner(userId)
+                      && isValidId(bookmarkId)
+                      && isValidBookmark(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(bookmarkId)
+                      && isValidBookmark(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'itemType',
+                           'title',
+                           'subtitle',
+                           'arabicText',
+                           'surahNumber',
+                           'ayahNumber',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+    }
+  }
+}

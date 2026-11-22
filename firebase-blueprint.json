@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's RuhZena profile, preferences, and spiritual progress synced to Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User's display name shown in greetings and settings."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User's Google account email address."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["ENGLISH", "BANGLA", "ARABIC"],
+          "description": "Active app language."
+        },
+        "characterGender": {
+          "type": "string",
+          "enum": ["", "MALE", "FEMALE"],
+          "description": "Preferred 3D demonstration character gender."
+        },
+        "hydrationGoalMl": {
+          "type": "integer",
+          "description": "Daily hydration goal in milliliters (500 to 10000)."
+        },
+        "tasbihTotalCount": {
+          "type": "integer",
+          "description": "Cumulative Tasbih counter synced across devices."
+        },
+        "lastReadSurah": {
+          "type": "integer",
+          "description": "Last read Quran surah number (1 to 114)."
+        },
+        "lastReadAyah": {
+          "type": "integer",
+          "description": "Last read Quran ayah number (1 to 286)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "language",
+        "characterGender",
+        "hydrationGoalMl",
+        "tasbihTotalCount",
+        "lastReadSurah",
+        "lastReadAyah",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudHabit": {
+      "title": "CloudHabit",
+      "description": "User-authored spiritual, wellness, discipline, or learning habit with streak tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["Spirituality", "Health", "Discipline", "Learning"]
+        },
+        "currentStreak": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "lastCompletedDate": { "type": "string" },
+        "recoveryNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "currentStreak",
+        "bestStreak",
+        "lastCompletedDate",
+        "recoveryNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudJournalEntry": {
+      "title": "CloudJournalEntry",
+      "description": "Private gratitude, reflection, and discipline journal entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "mood": { "type": "string" },
+        "achievement": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "content",
+        "mood",
+        "achievement",
+        "dateKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudWorkoutLog": {
+      "title": "CloudWorkoutLog",
+      "description": "Completed workout session record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "routineTitle": { "type": "string" },
+        "exercisesCompleted": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "estimatedCalories": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "routineTitle",
+        "exercisesCompleted",
+        "durationMinutes",
+        "estimatedCalories",
+        "dateKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudWaterLog": {
+      "title": "CloudWaterLog",
+      "description": "Hydration intake log entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "amountMl": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "amountMl",
+        "dateKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBookmark": {
+      "title": "CloudBookmark",
+      "description": "Saved Quran ayah, Dua, Adhkar, or Islamic lesson bookmark.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemType": {
+          "type": "string",
+          "enum": ["QURAN", "DUA", "ADHKAR", "LESSON"]
+        },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "arabicText": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "itemType",
+        "title",
+        "subtitle",
+        "arabicText",
+        "surahNumber",
+        "ayahNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and RuhZena sync state."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/CloudHabit" },
+      "description": "Owner-only synced habit tracker documents."
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": { "$ref": "#/entities/CloudJournalEntry" },
+      "description": "Owner-only synced reflection journal entries."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/CloudWorkoutLog" },
+      "description": "Owner-only synced workout completion logs."
+    },
+    "/users/{userId}/water_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CloudWaterLog" },
+      "description": "Owner-only synced hydration logs."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/CloudBookmark" },
+      "description": "Owner-only synced Quran, Dua, Adhkar, and lesson bookmarks."
+    }
+  }
+}
