@@ -7,39 +7,61 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.ruhzena.data.local.UserPreferencesRepository
+import com.example.ruhzena.media.AdhanMuezzin
+import com.example.ruhzena.media.FullAdhanAudioManager
+import com.example.ruhzena.media.RuhZenaMediaNotificationManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 object RuhZenaNotificationHelper {
-    // Versioned _v4 channels with IMPORTANCE_HIGH & crisp custom sounds so every alert pops up audibly
-    const val CHANNEL_PRAYER = "ruhzena_prayer_v4"
-    const val CHANNEL_HYDRATION = "ruhzena_hydration_v4"
-    const val CHANNEL_WELLNESS = "ruhzena_wellness_v4"
-    const val CHANNEL_SPIRITUAL = "ruhzena_spiritual_v4"
-    const val CHANNEL_MOTIVATION = "ruhzena_motivation_v4"
-    const val CHANNEL_STATUS = "ruhzena_status_silent_v4"
+    // Versioned _v7 channels with distinct studio-mastered alert signatures per category
+    const val CHANNEL_PRAYER = "ruhzena_prayer_v7"
+    const val CHANNEL_HYDRATION = "ruhzena_hydration_v7"
+    const val CHANNEL_WELLNESS = "ruhzena_wellness_v7"
+    const val CHANNEL_SPIRITUAL = "ruhzena_spiritual_v7"
+    const val CHANNEL_MOTIVATION = "ruhzena_motivation_v7"
+    const val CHANNEL_STATUS = "ruhzena_status_silent_v7"
 
     const val KEY_WATER_ML_INPUT = "key_water_ml_input"
+    const val DEST_HYDRATION = "HYDRATION"
 
     private val legacyChannels = listOf(
-        "ruhzena_prayer", "ruhzena_prayer_v2", "ruhzena_prayer_v3",
-        "ruhzena_hydration", "ruhzena_hydration_v2", "ruhzena_hydration_v3",
-        "ruhzena_wellness", "ruhzena_wellness_v2", "ruhzena_wellness_v3",
-        "ruhzena_spiritual", "ruhzena_spiritual_v2", "ruhzena_spiritual_v3",
-        "ruhzena_motivation", "ruhzena_motivation_v2", "ruhzena_motivation_v3"
+        "ruhzena_prayer", "ruhzena_prayer_v2", "ruhzena_prayer_v3", "ruhzena_prayer_v4", "ruhzena_prayer_v5", "ruhzena_prayer_v6",
+        "ruhzena_hydration", "ruhzena_hydration_v2", "ruhzena_hydration_v3", "ruhzena_hydration_v4", "ruhzena_hydration_v5", "ruhzena_hydration_v6",
+        "ruhzena_wellness", "ruhzena_wellness_v2", "ruhzena_wellness_v3", "ruhzena_wellness_v4", "ruhzena_wellness_v5", "ruhzena_wellness_v6",
+        "ruhzena_spiritual", "ruhzena_spiritual_v2", "ruhzena_spiritual_v3", "ruhzena_spiritual_v4", "ruhzena_spiritual_v5", "ruhzena_spiritual_v6",
+        "ruhzena_motivation", "ruhzena_motivation_v2", "ruhzena_motivation_v3", "ruhzena_motivation_v4", "ruhzena_motivation_v5", "ruhzena_motivation_v6",
+        "ruhzena_status_silent_v4", "ruhzena_status_silent_v5", "ruhzena_status_silent_v6"
     )
 
     @Volatile
     private var activeAlertPlayer: MediaPlayer? = null
+
+    @Volatile
+    private var cachedEmblemBitmap: Bitmap? = null
+
+    private fun appLargeIcon(context: Context): Bitmap? {
+        cachedEmblemBitmap?.let { if (!it.isRecycled) return it }
+        return runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.ruhzena_emblem)?.also {
+                cachedEmblemBitmap = it
+            }
+        }.getOrNull()
+    }
 
     fun prayerAdhanUri(context: Context): Uri =
         Uri.parse("android.resource://${context.packageName}/${R.raw.ruhzena_adhan_prayer}")
@@ -55,7 +77,10 @@ object RuhZenaNotificationHelper {
     fun signatureNotificationUri(context: Context): Uri =
         Uri.parse("android.resource://${context.packageName}/${R.raw.ruhzena_notification}")
 
-    fun createChannels(context: Context) {
+    fun spiritualChimeUri(context: Context): Uri =
+        Uri.parse("android.resource://${context.packageName}/${R.raw.ruhzena_chime}")
+
+    fun createChannels(context: Context, isBn: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
@@ -68,70 +93,68 @@ object RuhZenaNotificationHelper {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        val prayerAudioAttr = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-
+        // Prayer channel is silent on the channel itself so FullAdhanAudioManager plays the
+        // full Muezzin Adhan (or immediate Maqam Hijaz fallback) cleanly via USAGE_ALARM with zero overlap.
         val prayerChannel = NotificationChannel(
             CHANNEL_PRAYER,
-            "Prayer & Adhan Alerts",
+            if (isBn) "নামাজ ও আযানের অ্যালার্ট" else "Prayer & Adhan Alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Melodic Adhan prayer call ringtone for Salah times"
-            setSound(prayerAdhanUri(context), prayerAudioAttr)
+            description = if (isBn) "সঠিক ওয়াক্তে বিশুদ্ধ আযানসহ নামাজের রিমাইন্ডার" else "Exact-time Salah alerts with authentic Adhan audio"
+            setSound(null, null)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 340, 150, 340, 150, 420)
+            vibrationPattern = longArrayOf(0, 260, 140, 260)
             enableLights(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
 
         val hydrationChannel = NotificationChannel(
             CHANNEL_HYDRATION,
-            "Hydration Reminders",
+            if (isBn) "পানি পানের রুটিন রিমাইন্ডার" else "Hydration Routine Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Interactive water reminders with direct ml logging, 5m snooze, and mute"
+            description = if (isBn) "ডায়েটিশিয়ান রুটিন অনুযায়ী সারাদিন পানি পানের রিমাইন্ডার (+২৫০ মি.লি., স্নুজ ও মিউট)" else "Dietitian-paced daily hydration check-ins with quick +250 ml logging, snooze, and mute"
             setSound(waterDropUri(context), notifAudioAttr)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 180, 90, 180)
+            vibrationPattern = longArrayOf(0, 150, 90, 150)
         }
 
         val wellnessChannel = NotificationChannel(
             CHANNEL_WELLNESS,
-            "Workout & Sleep Rhythm",
+            if (isBn) "ব্যায়াম ও ঘুমের রিমাইন্ডার" else "Workout & Sleep Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Workout and sleep schedule alerts"
+            description = if (isBn) "দৈনিক শরীরচর্চা ও ঘুমানোর সুন্নাহ প্রস্তুতির নোটিফিকেশন" else "Movement and bedtime rhythm notifications"
             setSound(signatureNotificationUri(context), notifAudioAttr)
             enableVibration(true)
         }
 
         val spiritualChannel = NotificationChannel(
             CHANNEL_SPIRITUAL,
-            "Adhkar & Spiritual Nudges",
+            if (isBn) "আযকার ও দৈনিক শিক্ষা" else "Adhkar & Daily Reflection",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Morning/Evening Adhkar and habit consistency alerts"
-            setSound(signatureNotificationUri(context), notifAudioAttr)
+            description = if (isBn) "সকাল-সন্ধ্যার আযকার এবং দৈনিক ইসলামিক শিক্ষার রিমাইন্ডার" else "Morning/Evening Adhkar and daily Islamic reflection reminders"
+            setSound(spiritualChimeUri(context), notifAudioAttr)
             enableVibration(true)
         }
 
         val motivationChannel = NotificationChannel(
             CHANNEL_MOTIVATION,
-            "Hourly Hikmah & Daily Duas",
+            if (isBn) "প্রতি ঘণ্টার হিকমাহ ও দুআ" else "Hourly Hikmah & Duas",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Hourly wisdom, short Sunnah Duas, and daily motivation"
+            description = if (isBn) "প্রতি ঘণ্টায় প্রামাণিক হিকমাহ, হাদিস ও সুন্নাহ দুআ" else "Hourly authentic Hikmah quotes and short Sunnah Duas"
             setSound(hikmahBellUri(context), notifAudioAttr)
             enableVibration(true)
         }
 
         val statusChannel = NotificationChannel(
             CHANNEL_STATUS,
-            "Quick Action Confirmations",
+            if (isBn) "দ্রুত নিশ্চিতকরণ" else "Quick Confirmations",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Silent confirmations for water logging, snooze, and mute timers"
+            description = if (isBn) "পানি লগ, স্নুজ ও মিউট টাইমারের নীরব নিশ্চিতকরণ" else "Silent confirmations for water logging, snooze, and mute timers"
             setSound(null, null)
             enableVibration(false)
         }
@@ -139,6 +162,7 @@ object RuhZenaNotificationHelper {
         manager.createNotificationChannels(
             listOf(prayerChannel, hydrationChannel, wellnessChannel, spiritualChannel, motivationChannel, statusChannel)
         )
+        RuhZenaMediaNotificationManager.ensureChannel(context)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -150,13 +174,38 @@ object RuhZenaNotificationHelper {
     }
 
     /**
-     * Plays the crisp custom notification alert directly if the device is not in silent/vibrate mode,
-     * ensuring audible playback across both physical devices and emulators.
+     * Suspend helper for exact prayer alarms so BroadcastReceiver waits until Adhan MediaPlayer
+     * has actually started before calling pendingResult.finish().
      */
-    fun triggerAudibleAlert(context: Context, soundUri: Uri, isPrayer: Boolean) {
+    suspend fun triggerPrayerAdhanNow(
+        context: Context,
+        prayerTitle: String = "Adhan • Call to Prayer"
+    ): Boolean {
+        val appCtx = context.applicationContext
+        val muezzinId = runCatching {
+            UserPreferencesRepository(appCtx).preferencesFlow.first().adhanMuezzinId
+        }.getOrDefault(AdhanMuezzin.MAKKAH.id)
+        return FullAdhanAudioManager.playFullAdhanNow(
+            context = appCtx,
+            muezzinId = muezzinId,
+            prayerTitle = prayerTitle
+        )
+    }
+
+    fun triggerAudibleAlert(
+        context: Context,
+        soundUri: Uri,
+        isPrayer: Boolean,
+        prayerTitle: String = "Adhan • Call to Prayer"
+    ) {
+        if (isPrayer) {
+            CoroutineScope(Dispatchers.IO).launch {
+                triggerPrayerAdhanNow(context.applicationContext, prayerTitle)
+            }
+            return
+        }
+        // Non-prayer preview tones (used only when explicitly triggered as a manual preview)
         runCatching {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
             activeAlertPlayer?.let { prev ->
                 runCatching {
                     if (prev.isPlaying) prev.stop()
@@ -166,8 +215,8 @@ object RuhZenaNotificationHelper {
             val player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(if (isPrayer) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(if (isPrayer) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
                 setDataSource(context.applicationContext, soundUri)
@@ -188,13 +237,108 @@ object RuhZenaNotificationHelper {
         }
     }
 
-    fun stopActiveAlertSound() {
+    fun stopActiveAlertSound(context: Context? = null) {
         activeAlertPlayer?.let { mp ->
             runCatching {
                 if (mp.isPlaying) mp.stop()
                 mp.release()
             }
             activeAlertPlayer = null
+        }
+        FullAdhanAudioManager.stop(context)
+    }
+
+    /**
+     * Clean, native Material notification for Hourly Hikmah:
+     * - No TTS voice model names, no Pause button
+     * - Tapping the notification body OR "Open in App" opens that exact Hikmah inside RuhZena
+     * - "Done" button dismisses it cleanly
+     */
+    fun showHourlyHikmahNotification(
+        context: Context,
+        notificationId: Int,
+        quoteText: String,
+        sourceText: String,
+        hikmahId: Int,
+        titleText: String = "",
+        toneUri: String = "",
+        vibrationEnabled: Boolean = true,
+        isBn: Boolean = false
+    ) {
+        if (!hasNotificationPermission(context)) return
+        createChannels(context, isBn = isBn)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("reminder_type", RuhZenaReminderWorker.TYPE_HOURLY_MOTIVATION)
+            putExtra("hikmah_id", hikmahId)
+            putExtra("cancel_notification_id", notificationId)
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId * 10 + (hikmahId % 97),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val donePendingIntent = broadcastActionPendingIntent(
+            context = context,
+            requestCode = notificationId * 10 + 1,
+            action = NotificationActionReceiver.ACTION_DONE,
+            notificationId = notificationId,
+            reminderType = RuhZenaReminderWorker.TYPE_HOURLY_MOTIVATION,
+            isBn = isBn
+        )
+
+        // Strip any existing surrounding quote marks so notifications never show double quotes (""..."")
+        val cleanQuote = quoteText.trim().trim('"', '“', '”', '‘', '’', '\'', ' ')
+        val subHeader = if (isBn) "প্রতি ঘণ্টার হিকমাহ" else "Hourly Hikmah"
+        val cleanTitle = titleText.trim().ifBlank { subHeader }
+        val cleanSource = sourceText.trim()
+        val expandedText = if (cleanSource.isNotBlank()) {
+            "“$cleanQuote”\n— $cleanSource"
+        } else {
+            "“$cleanQuote”"
+        }
+
+        val defaultSound = hikmahBellUri(context)
+        val resolvedSoundUri: Uri = if (toneUri.isNotBlank()) {
+            runCatching { Uri.parse(toneUri) }.getOrElse { defaultSound }
+        } else {
+            defaultSound
+        }
+
+        val openActionLabel = if (isBn) "অ্যাপে খুলুন" else "Open in App"
+        val doneActionLabel = if (isBn) "সম্পন্ন" else "Done"
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_MOTIVATION)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setColor(0xFFCFA75E.toInt())
+            .setSubText(subHeader)
+            .setContentTitle(cleanTitle)
+            .setContentText("“$cleanQuote”")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(cleanTitle)
+                    .bigText(expandedText)
+            )
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openPendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSound(resolvedSoundUri)
+            .addAction(0, openActionLabel, openPendingIntent)
+            .addAction(0, doneActionLabel, donePendingIntent)
+
+        if (!vibrationEnabled) {
+            builder.setVibrate(longArrayOf(0L))
+        } else {
+            builder.setVibrate(longArrayOf(0, 140, 80, 140))
+        }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
     }
 
@@ -208,17 +352,23 @@ object RuhZenaNotificationHelper {
         toneUri: String = "",
         vibrationEnabled: Boolean = true,
         isWaterReminder: Boolean = false,
-        isBn: Boolean = false
+        isBn: Boolean = false,
+        triggerAdhanAsync: Boolean = true
     ) {
         if (!hasNotificationPermission(context)) return
-        createChannels(context)
+        createChannels(context, isBn = isBn)
 
+        val isPrayer = channelId == CHANNEL_PRAYER
+        val effectiveType = reminderType.ifBlank {
+            if (isWaterReminder) RuhZenaReminderWorker.TYPE_WATER else RuhZenaReminderWorker.TYPE_HOURLY_MOTIVATION
+        }
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (reminderType.isNotBlank()) putExtra("reminder_type", reminderType)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("reminder_type", effectiveType)
+            putExtra("cancel_notification_id", notificationId)
             if (isWaterReminder) putExtra("open_hydration", true)
         }
-        val pendingIntent = PendingIntent.getActivity(
+        val openPendingIntent = PendingIntent.getActivity(
             context,
             notificationId,
             openIntent,
@@ -229,6 +379,7 @@ object RuhZenaNotificationHelper {
             CHANNEL_PRAYER -> prayerAdhanUri(context)
             CHANNEL_HYDRATION -> waterDropUri(context)
             CHANNEL_MOTIVATION -> hikmahBellUri(context)
+            CHANNEL_SPIRITUAL -> spiritualChimeUri(context)
             else -> signatureNotificationUri(context)
         }
         val resolvedSoundUri: Uri = if (toneUri.isNotBlank()) {
@@ -237,148 +388,142 @@ object RuhZenaNotificationHelper {
             defaultSound
         }
 
-        val categoryLabel = when (channelId) {
-            CHANNEL_PRAYER -> if (isBn) "নামাজ • আযান" else "Salah • Adhan"
+        val subTextLabel = when (channelId) {
+            CHANNEL_PRAYER -> if (isBn) "নামাজের সময় • আযান" else "Salah • Adhan"
             CHANNEL_HYDRATION -> if (isBn) "হাইড্রেশন" else "Hydration"
-            CHANNEL_MOTIVATION -> if (isBn) "প্রতি ঘণ্টার হিকমাহ" else "Hourly Hikmah"
+            CHANNEL_MOTIVATION -> if (isBn) "হিকমাহ" else "Hikmah"
             CHANNEL_SPIRITUAL -> if (isBn) "আযকার ও দ্বীন" else "Adhkar & Deen"
-            else -> if (isBn) "রূহযেনা সুস্থতা" else "RuhZena Wellness"
+            else -> if (isBn) "রূহযেনা" else "Wellness"
         }
         val accentColor = when (channelId) {
             CHANNEL_PRAYER -> 0xFFCFA75E.toInt()
             CHANNEL_HYDRATION -> 0xFF38BDF8.toInt()
-            CHANNEL_MOTIVATION -> 0xFFA7B7C9.toInt()
-            else -> 0xFF9BA8B8.toInt()
+            CHANNEL_MOTIVATION -> 0xFF22D3EE.toInt()
+            else -> 0xFF14B8A6.toInt()
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setSubText(categoryLabel)
             .setColor(accentColor)
-            .setColorized(true)
+            .setSubText(subTextLabel)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(
                 NotificationCompat.BigTextStyle()
                     .setBigContentTitle(title)
-                    .setSummaryText("RuhZena • $categoryLabel")
                     .bigText(body)
             )
             .setCategory(
-                if (channelId == CHANNEL_PRAYER) NotificationCompat.CATEGORY_ALARM
+                if (isPrayer) NotificationCompat.CATEGORY_ALARM
                 else NotificationCompat.CATEGORY_REMINDER
             )
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .setSound(resolvedSoundUri)
+            .setContentIntent(openPendingIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+        when {
+            isPrayer -> {
+                val stopAdhanPi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 1,
+                    action = NotificationActionReceiver.ACTION_DONE,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                builder.addAction(0, if (isBn) "আযান থামান" else "Stop Adhan", stopAdhanPi)
+                builder.addAction(0, if (isBn) "অ্যাপে খুলুন" else "Open in App", openPendingIntent)
+            }
+            isWaterReminder -> {
+                val addWaterPi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 6,
+                    action = NotificationActionReceiver.ACTION_WATER_250,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                val snoozePi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 2,
+                    action = NotificationActionReceiver.ACTION_SNOOZE_5,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                val mutePi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 3,
+                    action = NotificationActionReceiver.ACTION_SHOW_MUTE_OPTIONS,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                builder.addAction(0, if (isBn) "+২৫০ মি.লি." else "+250 ml", addWaterPi)
+                builder.addAction(0, if (isBn) "৫ মি. পরে" else "Snooze 5m", snoozePi)
+                builder.addAction(0, if (isBn) "মিউট" else "Mute", mutePi)
+            }
+            else -> {
+                val donePi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 1,
+                    action = NotificationActionReceiver.ACTION_DONE,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                val snoozePi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 2,
+                    action = NotificationActionReceiver.ACTION_SNOOZE_5,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                val mutePi = broadcastActionPendingIntent(
+                    context = context,
+                    requestCode = notificationId * 10 + 3,
+                    action = NotificationActionReceiver.ACTION_SHOW_MUTE_OPTIONS,
+                    notificationId = notificationId,
+                    reminderType = effectiveType,
+                    isBn = isBn
+                )
+                builder.addAction(0, if (isBn) "সম্পন্ন" else "Done", donePi)
+                builder.addAction(0, if (isBn) "৫ মি. পরে" else "Snooze 5m", snoozePi)
+                builder.addAction(0, if (isBn) "মিউট" else "Mute", mutePi)
+            }
+        }
+
+        if (!isPrayer) {
+            builder.setSound(resolvedSoundUri)
+        }
 
         if (!vibrationEnabled) {
             builder.setVibrate(longArrayOf(0L))
         } else {
             builder.setVibrate(
-                if (channelId == CHANNEL_PRAYER) longArrayOf(0, 340, 150, 340, 150, 420)
-                else longArrayOf(0, 180, 90, 180)
+                if (isPrayer) longArrayOf(0, 260, 140, 260)
+                else longArrayOf(0, 150, 90, 150)
             )
         }
-
-        // Interactive Action Buttons directly inside the Notification Shade!
-        val effectiveType = reminderType.ifBlank {
-            if (isWaterReminder) RuhZenaReminderWorker.TYPE_WATER else RuhZenaReminderWorker.TYPE_HOURLY_MOTIVATION
-        }
-
-        if (isWaterReminder) {
-            // Action 1: Direct inline custom ml typing right inside the notification!
-            val remoteInput = RemoteInput.Builder(KEY_WATER_ML_INPUT)
-                .setLabel(if (isBn) "কত মি.লি. পানি? (যেমন: 300)" else "Enter water ml (e.g. 300)")
-                .setChoices(arrayOf("200", "250", "350", "500"))
-                .build()
-            val waterInputIntent = Intent(context, NotificationActionReceiver::class.java).apply {
-                action = NotificationActionReceiver.ACTION_WATER_CUSTOM_INPUT
-                putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-                putExtra(NotificationActionReceiver.EXTRA_REMINDER_TYPE, effectiveType)
-                putExtra(NotificationActionReceiver.EXTRA_IS_BN, isBn)
-            }
-            val mutableFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val waterInputPi = PendingIntent.getBroadcast(
-                context,
-                notificationId * 10 + 1,
-                waterInputIntent,
-                mutableFlags
-            )
-            val waterLogAction = NotificationCompat.Action.Builder(
-                android.R.drawable.ic_input_add,
-                if (isBn) "পানি লিখুন (ml)" else "Log ml",
-                waterInputPi
-            )
-                .addRemoteInput(remoteInput)
-                .setAllowGeneratedReplies(false)
-                .build()
-            builder.addAction(waterLogAction)
-        } else {
-            // Action 1: Done
-            val donePi = broadcastActionPendingIntent(
-                context = context,
-                requestCode = notificationId * 10 + 1,
-                action = NotificationActionReceiver.ACTION_DONE,
-                notificationId = notificationId,
-                reminderType = effectiveType,
-                isBn = isBn
-            )
-            builder.addAction(
-                android.R.drawable.checkbox_on_background,
-                if (isBn) "সম্পন্ন" else "Done",
-                donePi
-            )
-        }
-
-        // Action 2: Snooze 5 minutes
-        val snoozePi = broadcastActionPendingIntent(
-            context = context,
-            requestCode = notificationId * 10 + 2,
-            action = NotificationActionReceiver.ACTION_SNOOZE_5,
-            notificationId = notificationId,
-            reminderType = effectiveType,
-            isBn = isBn
-        )
-        builder.addAction(
-            android.R.drawable.ic_lock_idle_alarm,
-            if (isBn) "৫ মি. পরে" else "Snooze 5m",
-            snoozePi
-        )
-
-        // Action 3: Mute -> reveals 1h / 4h / 8h duration options directly in notification shade!
-        val muteMenuPi = broadcastActionPendingIntent(
-            context = context,
-            requestCode = notificationId * 10 + 3,
-            action = NotificationActionReceiver.ACTION_SHOW_MUTE_OPTIONS,
-            notificationId = notificationId,
-            reminderType = effectiveType,
-            isBn = isBn
-        )
-        builder.addAction(
-            android.R.drawable.ic_lock_silent_mode,
-            if (isBn) "মিউট" else "Mute",
-            muteMenuPi
-        )
 
         runCatching {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
 
-        // Also trigger direct audio playback so Adhan / Water / Hikmah sound is guaranteed crisp & audible
-        triggerAudibleAlert(context, resolvedSoundUri, isPrayer = channelId == CHANNEL_PRAYER)
+        if (isPrayer && triggerAdhanAsync) {
+            triggerAudibleAlert(
+                context = context,
+                soundUri = resolvedSoundUri,
+                isPrayer = true,
+                prayerTitle = title
+            )
+        }
     }
 
     /**
-     * Clicking "Mute" on any notification transforms it cleanly in-place into an interactive
-     * duration selector (1h / 4h / 8h) right inside the notification shade, plus tapping the body
-     * opens the full in-app Mute Duration Picker (1h / 2h / 4h / 8h / 24h).
+     * Native Material duration chooser notification (1h / 4h / 8h).
      */
     fun showMuteDurationChooserNotification(
         context: Context,
@@ -387,12 +532,13 @@ object RuhZenaNotificationHelper {
         isBn: Boolean
     ) {
         if (!hasNotificationPermission(context)) return
-        createChannels(context)
-        stopActiveAlertSound()
+        createChannels(context, isBn = isBn)
+        stopActiveAlertSound(context)
 
         val openMuteIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("open_mute_picker", true)
+            putExtra("cancel_notification_id", notificationId)
         }
         val bodyPi = PendingIntent.getActivity(
             context,
@@ -401,30 +547,26 @@ object RuhZenaNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val title = if (isBn) "কত ঘণ্টার জন্য মিউট করবেন?" else "Mute alerts for how long?"
+        val body = if (isBn) "নিচ থেকে সময় বেছে নিন অথবা আরও অপশনের জন্য ট্যাপ করুন।" else "Choose a mute duration below, or tap for more options."
+
+        val pi1h = broadcastActionPendingIntent(context, notificationId * 10 + 4, NotificationActionReceiver.ACTION_MUTE_HOURS, notificationId, reminderType, isBn, 1)
+        val pi4h = broadcastActionPendingIntent(context, notificationId * 10 + 5, NotificationActionReceiver.ACTION_MUTE_HOURS, notificationId, reminderType, isBn, 4)
+        val pi8h = broadcastActionPendingIntent(context, notificationId * 10 + 6, NotificationActionReceiver.ACTION_MUTE_HOURS, notificationId, reminderType, isBn, 8)
+
         val builder = NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setSubText(if (isBn) "মিউট সময়কাল" else "Mute Duration")
             .setColor(0xFFCFA75E.toInt())
-            .setContentTitle(if (isBn) "কত ঘণ্টার জন্য নোটিফিকেশন মিউট করবেন?" else "Mute RuhZena alerts for how many hours?")
-            .setContentText(if (isBn) "নিচের সময় বাছুন অথবা আরও অপশনের জন্য ট্যাপ করুন।" else "Pick a duration below, or tap for 1h–24h options.")
+            .setSubText(if (isBn) "মিউট" else "Mute")
+            .setContentTitle(title)
+            .setContentText(body)
             .setAutoCancel(true)
             .setSilent(true)
             .setContentIntent(bodyPi)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-
-        listOf(1, 4, 8).forEachIndexed { idx, hours ->
-            val mutePi = broadcastActionPendingIntent(
-                context = context,
-                requestCode = notificationId * 10 + 4 + idx,
-                action = NotificationActionReceiver.ACTION_MUTE_HOURS,
-                notificationId = notificationId,
-                reminderType = reminderType,
-                isBn = isBn,
-                muteHours = hours
-            )
-            val label = if (isBn) "$hours ঘণ্টা" else "${hours}h"
-            builder.addAction(android.R.drawable.ic_lock_silent_mode, label, mutePi)
-        }
+            .addAction(0, if (isBn) "১ ঘণ্টা" else "1 Hour", pi1h)
+            .addAction(0, if (isBn) "৪ ঘণ্টা" else "4 Hours", pi4h)
+            .addAction(0, if (isBn) "৮ ঘণ্টা" else "8 Hours", pi8h)
 
         runCatching {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
@@ -432,7 +574,7 @@ object RuhZenaNotificationHelper {
     }
 
     /**
-     * Silent confirmation toast-notification after logging custom water ml, snoozing 5m, or muting.
+     * Clean silent Material confirmation after logging water, snoozing, or muting.
      */
     fun showSilentConfirmation(
         context: Context,
@@ -440,13 +582,19 @@ object RuhZenaNotificationHelper {
         title: String,
         body: String,
         showUnmuteAction: Boolean = false,
+        destination: String = "",
         isBn: Boolean = false
     ) {
         if (!hasNotificationPermission(context)) return
-        createChannels(context)
+        createChannels(context, isBn = isBn)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("cancel_notification_id", notificationId)
+            if (destination == DEST_HYDRATION) {
+                putExtra("open_hydration", true)
+                putExtra("reminder_type", RuhZenaReminderWorker.TYPE_WATER)
+            }
         }
         val openPi = PendingIntent.getActivity(
             context,
@@ -457,7 +605,7 @@ object RuhZenaNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setColor(0xFF9BA8B8.toInt())
+            .setColor(0xFF14B8A6.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -475,11 +623,7 @@ object RuhZenaNotificationHelper {
                 reminderType = "",
                 isBn = isBn
             )
-            builder.addAction(
-                android.R.drawable.ic_lock_silent_mode_off,
-                if (isBn) "আনমিউট করুন" else "Unmute",
-                unmutePi
-            )
+            builder.addAction(0, if (isBn) "আনমিউট" else "Unmute", unmutePi)
         }
 
         runCatching {

@@ -1,5 +1,14 @@
 package com.example.ruhzena.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +58,8 @@ import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.GoldSourceTag
 import com.example.ruhzena.core.ui.StatusPillBadge
 import com.example.ruhzena.data.islamic.IslamicAcademyCurriculum
-import com.example.ruhzena.ui.components.AnimeSalahWuduViewport
+import com.example.ruhzena.ui.components.PrayerWuduVideoCatalog
+import com.example.ruhzena.ui.exercises.MandatoryVideoDemoStage
 import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.LocalRuhZenaPalette
 
@@ -99,7 +109,7 @@ fun PhotorealisticPrayerCoachTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("photorealistic_prayer_coach_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 64.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Mode & Gender Selector Card
@@ -149,8 +159,13 @@ fun PhotorealisticPrayerCoachTab(
             }
         }
 
-        // Live Modern Anime-Style Salah & Wudu Posture Stage (step navigation handled cleanly at bottom)
+        // Live Video-Mandatory Salah & Wudu Demonstration Stage (Male & Female verified videos + Offline MP4 Download)
         item {
+            val videoSpec = PrayerWuduVideoCatalog.specFor(
+                stepId = step.id,
+                isWudu = showWudu,
+                gender = gender
+            )
             GlassCard(accentBorder = true, elevated = true, contentPadding = PaddingValues(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -166,15 +181,38 @@ fun PhotorealisticPrayerCoachTab(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                AnimeSalahWuduViewport(
-                    stepId = step.id,
-                    isWudu = step.isWudu,
-                    isFemale = gender == "FEMALE",
-                    caption = livePostureCaption
+                // Persistent Video-Mandatory Stage keyed by guide type & gender so stepping through
+                // postures seeks smoothly without destroying/reloading the player!
+                MandatoryVideoDemoStage(
+                    mediaId = videoSpec.mediaId,
+                    title = "${if (isBn) videoSpec.titleBn else videoSpec.titleEn} • $livePostureCaption",
+                    youtubeId = videoSpec.youtubeId,
+                    fallbackYoutubeIds = videoSpec.fallbackYoutubeIds,
+                    genderKey = gender,
+                    genderBadgeText = if (gender == "FEMALE") {
+                        if (isBn) "নারী প্রদর্শনী" else "Female Guide"
+                    } else {
+                        if (isBn) "পুরুষ প্রদর্শনী" else "Male Guide"
+                    },
+                    startPositionSec = videoSpec.startSeconds,
+                    autoPlay = true,
+                    showDownloadBar = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                AnimatedContent(
+                    targetState = step.id,
+                    transitionSpec = {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 10 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(240))) togetherWith
+                            (fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { -it / 12 })
+                    },
+                    label = "prayerStepTransition"
+                ) { _ ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (isBn) step.titleBn else step.titleEn,
                     style = MaterialTheme.typography.titleLarge,
@@ -219,64 +257,98 @@ fun PhotorealisticPrayerCoachTab(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Exact Arabic Phrase + Transliteration + Translation + 1-Tap Listen Button
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.blockBg)
-                        .border(0.8.dp, palette.borderNeutral, RoundedCornerShape(16.dp))
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // Only shown when an authentic Dua / Dhikr is actually prescribed to be spoken!
+                if (step.arabicPhrase.isNotBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.blockBg)
+                            .border(0.8.dp, palette.borderNeutral, RoundedCornerShape(16.dp))
+                            .padding(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isBn) "যা পাঠ করবেন" else "WHAT TO SAY",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.accentSoft,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            GlassFilterChip(
+                                label = if (isArabicPlaying) {
+                                    if (isBn) "থামান" else "Stop"
+                                } else {
+                                    if (isBn) "আরবি শুনুন" else "Listen Arabic"
+                                },
+                                selected = isArabicPlaying,
+                                icon = if (isArabicPlaying) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                onClick = {
+                                    onSpeakArabic(arabicSpeechId, step.arabicPhrase, step.transliteration)
+                                },
+                                modifier = Modifier.testTag("pray_listen_arabic_button")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = step.arabicPhrase,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = ArabicFontFamily,
+                                fontSize = 24.sp,
+                                lineHeight = 38.sp,
+                                textDirection = TextDirection.Rtl
+                            ),
+                            color = palette.gold,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (step.transliteration.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = step.transliteration,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.accentSoft,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        val meaning = if (isBn) step.meaningBn else step.meaningEn
+                        if (meaning.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = meaning,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.blockBg)
+                            .border(0.8.dp, palette.borderNeutral, RoundedCornerShape(16.dp))
+                            .padding(14.dp)
                     ) {
                         Text(
-                            text = if (isBn) "যা পাঠ করবেন" else "WHAT TO SAY",
+                            text = if (isBn) "নীরবে সম্পন্ন করুন • কোনো নির্দিষ্ট দুআ নেই" else "SILENT ACTION • NO SPOKEN DUA PRESCRIBED",
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.accentSoft,
                             fontWeight = FontWeight.SemiBold
                         )
-                        GlassFilterChip(
-                            label = if (isArabicPlaying) {
-                                if (isBn) "থামান" else "Stop"
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isBn) {
+                                "এই ধাপে আলাদা কোনো আরবি দুআ পড়ার বিধান নেই। মনোযোগ ও প্রশান্তির সাথে নিচের নির্দেশনা অনুযায়ী অজু সম্পন্ন করুন।"
                             } else {
-                                if (isBn) "আরবি শুনুন" else "Listen Arabic"
+                                "No specific Arabic Dua or verse is prescribed to be recited while washing in this step. Simply follow the action calmly with presence of heart."
                             },
-                            selected = isArabicPlaying,
-                            icon = if (isArabicPlaying) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
-                            onClick = {
-                                onSpeakArabic(arabicSpeechId, step.arabicPhrase, step.transliteration)
-                            },
-                            modifier = Modifier.testTag("pray_listen_arabic_button")
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = step.arabicPhrase,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = ArabicFontFamily,
-                            fontSize = 24.sp,
-                            lineHeight = 38.sp,
-                            textDirection = TextDirection.Rtl
-                        ),
-                        color = palette.gold,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = step.transliteration,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.accentSoft,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (isBn) step.meaningBn else step.meaningEn,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -318,6 +390,10 @@ fun PhotorealisticPrayerCoachTab(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Previous / Next Step Navigation Controls
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

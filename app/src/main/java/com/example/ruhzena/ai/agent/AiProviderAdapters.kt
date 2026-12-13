@@ -9,7 +9,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -197,14 +201,31 @@ class OpenAiCompatibleProviderAdapter(
     override fun streamCompletion(model: AiModelSpec, payload: AgentRequestPayload): Flow<String> = flow {
         val (endpointUrl, headers) = resolveEndpointAndHeaders()
 
+        val imageAttachments = payload.attachments.filter { it.isImage && it.bytes != null && it.bytes.isNotEmpty() }
+        val lastIdx = payload.messages.lastIndex
         val messagesJson = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", payload.systemPrompt))
-            payload.messages.forEach { turn ->
-                put(
-                    JSONObject()
-                        .put("role", if (turn.isUser) "user" else "assistant")
-                        .put("content", turn.content)
-                )
+            payload.messages.forEachIndexed { idx, turn ->
+                if (idx == lastIdx && turn.isUser && imageAttachments.isNotEmpty() && model.supportsVision) {
+                    val contentArr = JSONArray().apply {
+                        put(JSONObject().put("type", "text").put("text", turn.content))
+                        imageAttachments.forEach { att ->
+                            val b64 = Base64.encodeToString(att.bytes, Base64.NO_WRAP)
+                            put(
+                                JSONObject()
+                                    .put("type", "image_url")
+                                    .put("image_url", JSONObject().put("url", "data:${att.mimeType};base64,$b64"))
+                            )
+                        }
+                    }
+                    put(JSONObject().put("role", "user").put("content", contentArr))
+                } else {
+                    put(
+                        JSONObject()
+                            .put("role", if (turn.isUser) "user" else "assistant")
+                            .put("content", turn.content)
+                    )
+                }
             }
         }
 
@@ -228,7 +249,7 @@ class OpenAiCompatibleProviderAdapter(
         var emittedAny = false
 
         try {
-            withTimeout(payload.streamTimeoutMs.coerceIn(15_000L, 45_000L)) {
+            withTimeout(payload.streamTimeoutMs.coerceIn(20_000L, 120_000L)) {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val errText = response.body?.string().orEmpty()
@@ -469,9 +490,9 @@ class OpenAiCompatibleProviderAdapter(
          */
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -495,25 +516,67 @@ class FirebaseAiLogicProviderAdapter : AiProviderAdapter {
 
     override fun isConfigured(): Boolean = true
 
-    private fun getOrCreateModel(modelId: String, systemPrompt: String): GenerativeModel {
-        val cacheKey = "$modelId::${systemPrompt.hashCode()}::${systemPrompt.length}"
+    private fun getOrCreateModel(
+        modelId: String,
+        systemPrompt: String,
+        enableGoogleSearch: Boolean,
+        maxOutputTokens: Int,
+        temperature: Float
+    ): GenerativeModel {
+        val tempBucket = (temperature * 10).toInt()
+        val cacheKey = "$modelId::$enableGoogleSearch::$maxOutputTokens::$tempBucket::${systemPrompt.hashCode()}::${systemPrompt.length}"
         synchronized(modelCacheLock) {
             modelCache[cacheKey]?.let { return it }
-            val created = Firebase.ai.generativeModel(
-                modelName = modelId,
-                systemInstruction = content { text(systemPrompt) }
-            )
+            val genCfg = generationConfig {
+                this.maxOutputTokens = maxOutputTokens.coerceIn(1_024, 32_768)
+                this.temperature = temperature.coerceIn(0f, 1f)
+                this.thinkingConfig = thinkingConfig {
+                    thinkingLevel = if (modelId.contains("lite", ignoreCase = true)) {
+                        ThinkingLevel.MINIMAL
+                    } else {
+                        ThinkingLevel.LOW
+                    }
+                }
+            }
+            val created = if (enableGoogleSearch) {
+                runCatching {
+                    Firebase.ai.generativeModel(
+                        modelName = modelId,
+                        generationConfig = genCfg,
+                        systemInstruction = content { text(systemPrompt) },
+                        tools = listOf(Tool.googleSearch())
+                    )
+                }.getOrElse {
+                    Firebase.ai.generativeModel(
+                        modelName = modelId,
+                        generationConfig = genCfg,
+                        systemInstruction = content { text(systemPrompt) }
+                    )
+                }
+            } else {
+                Firebase.ai.generativeModel(
+                    modelName = modelId,
+                    generationConfig = genCfg,
+                    systemInstruction = content { text(systemPrompt) }
+                )
+            }
             modelCache[cacheKey] = created
             return created
         }
     }
 
     override fun streamCompletion(model: AiModelSpec, payload: AgentRequestPayload): Flow<String> = flow {
-        val generativeModel = getOrCreateModel(model.modelId, payload.systemPrompt)
-
-        val historyTurns = payload.messages.dropLast(1)
-        val latestUserPrompt = payload.messages.lastOrNull()?.content.orEmpty()
-        val history: List<Content> = historyTurns
+        val normalizedAll = RuhZenaAgentEngine.normalizeConversationTurns(payload.messages)
+        val rawHistoryTurns = normalizedAll.dropLast(1)
+        val latestUserPrompt = normalizedAll.lastOrNull()?.content.orEmpty()
+        val binaryAttachments = payload.attachments.filter { it.bytes != null && it.bytes.isNotEmpty() }
+        // Gemini startChat(history) strictly requires alternating user -> model pairs ending on "model"
+        val cleanHistoryTurns = if (rawHistoryTurns.lastOrNull()?.isUser == true) {
+            rawHistoryTurns.dropLast(1)
+        } else {
+            rawHistoryTurns
+        }
+        val history: List<Content> = cleanHistoryTurns
             .filter { it.content.isNotBlank() }
             .map { turn ->
                 content(role = if (turn.isUser) "user" else "model") {
@@ -521,18 +584,79 @@ class FirebaseAiLogicProviderAdapter : AiProviderAdapter {
                 }
             }
 
-        val chat = generativeModel.startChat(history = history)
-        var emittedAny = false
+        val latestMultimodalContent: Content? = if (binaryAttachments.isNotEmpty()) {
+            content(role = "user") {
+                binaryAttachments.forEach { att ->
+                    val rawBytes = att.bytes ?: return@forEach
+                    inlineData(rawBytes, att.mimeType)
+                }
+                text(latestUserPrompt)
+            }
+        } else {
+            null
+        }
 
-        try {
-            withTimeout(payload.streamTimeoutMs.coerceIn(15_000L, 45_000L)) {
-                chat.sendMessageStream(latestUserPrompt).collect { chunk ->
+        suspend fun collectFromModel(enableSearch: Boolean): Boolean {
+            val generativeModel = getOrCreateModel(
+                modelId = model.modelId,
+                systemPrompt = payload.systemPrompt,
+                enableGoogleSearch = enableSearch && binaryAttachments.isEmpty(),
+                maxOutputTokens = payload.maxOutputTokens.coerceAtMost(model.maxOutputTokens),
+                temperature = payload.temperature.toFloat()
+            )
+            val chat = generativeModel.startChat(history = history)
+            var emittedAny = false
+            val fullTextSoFar = StringBuilder()
+            val groundingLinks = linkedSetOf<String>()
+
+            withTimeout(payload.streamTimeoutMs.coerceIn(22_000L, 120_000L)) {
+                val streamFlow = if (latestMultimodalContent != null) {
+                    chat.sendMessageStream(latestMultimodalContent)
+                } else {
+                    chat.sendMessageStream(latestUserPrompt)
+                }
+                streamFlow.collect { chunk ->
                     val part = chunk.text.orEmpty()
                     if (part.isNotEmpty()) {
                         emittedAny = true
+                        fullTextSoFar.append(part)
                         emit(part)
                     }
+                    // Capture verified live Google Search grounding citations if returned
+                    runCatching {
+                        chunk.candidates.firstOrNull()?.groundingMetadata?.groundingChunks?.forEach { gc ->
+                            val web = gc.web
+                            val uri = web?.uri?.trim().orEmpty()
+                            val title = web?.title?.trim().orEmpty()
+                            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                                val entry = if (title.isNotBlank()) "- [$title]($uri)" else "- $uri"
+                                groundingLinks.add(entry)
+                            }
+                        }
+                    }
                 }
+            }
+            val alreadyHasSources = fullTextSoFar.toString().contains("### Sources", ignoreCase = true)
+            if (enableSearch && emittedAny && groundingLinks.isNotEmpty() && !alreadyHasSources) {
+                emit("\n\n### Sources\n" + groundingLinks.take(5).joinToString("\n"))
+            }
+            return emittedAny
+        }
+
+        var emittedAny = false
+        try {
+            emittedAny = if (payload.enableWebGrounding) {
+                try {
+                    collectFromModel(enableSearch = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (searchErr: Exception) {
+                    if (emittedAny) throw searchErr
+                    // Fallback gracefully to standard model if grounding tool isn't supported for this model/region
+                    collectFromModel(enableSearch = false)
+                }
+            } else {
+                collectFromModel(enableSearch = false)
             }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) {

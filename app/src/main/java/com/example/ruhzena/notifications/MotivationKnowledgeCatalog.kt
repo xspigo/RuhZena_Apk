@@ -42,12 +42,17 @@ data class KnowledgeMotivationItem(
         if (hNum != null) {
             when {
                 lower.contains("bukhari") -> return "https://sunnah.com/bukhari:$hNum"
-                lower.contains("muslim") -> return "https://sunnah.com/muslim:$hNum"
+                lower.contains("muslim") && !lower.contains("hisn") -> return "https://sunnah.com/muslim:$hNum"
                 lower.contains("tirmidhi") -> return "https://sunnah.com/tirmidhi:$hNum"
                 lower.contains("dawud") -> return "https://sunnah.com/abudawud:$hNum"
+                lower.contains("majah") -> return "https://sunnah.com/ibnmajah:$hNum"
+                lower.contains("nasa") && !lower.contains("kubra") -> return "https://sunnah.com/nasai:$hNum"
+                lower.contains("adab") -> return "https://sunnah.com/adab:$hNum"
+                lower.contains("hisn") -> return "https://sunnah.com/hisn:$hNum"
+                lower.contains("riyad") -> return "https://sunnah.com/riyadussalihin:$hNum"
             }
         }
-        return if (lower.contains("quran")) "https://quran.com" else "https://sunnah.com"
+        return ""
     }
 }
 
@@ -273,7 +278,7 @@ object MotivationKnowledgeCatalog {
             "Recite Ayat al-Kursi and the last two verses of Surah Al-Baqarah before sleep for serene protection through the night.",
             "রাতের নিরাপদ আশ্রয়",
             "ঘুমানোর আগে আয়াতুল কুরসী ও সূরা বাকারার শেষ দুই আয়াত তিলাওয়াত করুন—সারারাত আল্লাহর নিরাপত্তায় থাকবেন।",
-            "Sahih al-Bukhari 5009"
+            "Sahih al-Bukhari 2311 & 5009"
         ),
         KnowledgeMotivationItem(
             28, "Hadith",
@@ -321,7 +326,7 @@ object MotivationKnowledgeCatalog {
             "\"Whoever sends blessings upon me once, Allah sends blessings upon him tenfold.\" Pause and say Allahumma salli 'ala Muhammad.",
             "দরূদ শরীফে দশগুণ রহমত",
             "“যে আমার ওপর একবার দরূদ পড়ে, আল্লাহ তার ওপর দশবার রহমত বর্ষণ করেন।” এখনই বলুন—আল্লাহুম্মা সাল্লি আলা মুহাম্মাদ।",
-            "Sahih Muslim 384"
+            "Sahih Muslim 408"
         ),
         KnowledgeMotivationItem(
             34, "Quran",
@@ -405,10 +410,10 @@ object MotivationKnowledgeCatalog {
         ),
         KnowledgeMotivationItem(
             44, "Sunnah",
-            "Say Bismillah Before Every Task",
-            "Starting meals, travel, study, or work with Bismillah invites barakah and shields the moment from heedlessness.",
-            "প্রতিটি ভালো কাজের শুরুতে বিসমিল্লাহ",
-            "খাওয়া, সফর, পড়াশোনা বা কাজের শুরুতে বিসমিল্লাহ বললে তাতে বরকত নামে এবং উদাসীনতা দূর হয়।",
+            "Say Bismillah & Eat With the Right Hand",
+            "The Prophet (ﷺ) taught young Umar ibn Abi Salamah: \"Mention the name of Allah (Bismillah), eat with your right hand, and eat from what is nearest to you.\" Mindful Sunnah etiquette brings barakah to every meal.",
+            "বিসমিল্লাহ বলে ডান হাতে খাবার গ্রহণ",
+            "নবী (ﷺ) ছোট্ট উমর ইবনে আবী সালামাকে শিখিয়েছিলেন: “আল্লাহর নাম নাও (বিসমিল্লাহ), ডান হাতে খাও এবং নিজের সামনের দিক থেকে খাও।” এই সুন্নাহ প্রতিদিনের খাবারে বরকত আনে।",
             "Sahih al-Bukhari 5376"
         ),
         KnowledgeMotivationItem(
@@ -639,33 +644,10 @@ object MotivationKnowledgeCatalog {
 
     val items: List<KnowledgeMotivationItem> by lazy {
         val core = baseItems + MotivationWisdomBank.buildExtendedItems(startId = baseItems.size + 1)
-        val shortDuas = com.example.ruhzena.data.islamic.IslamicContentData.duaList
-            .filter { it.arabicText.length <= 145 }
-            .mapIndexed { idx, dua ->
-                KnowledgeMotivationItem(
-                    id = core.size + idx + 1,
-                    category = "Daily Dua",
-                    titleEn = "Sunnah Dua: ${dua.titleEn}",
-                    bodyEn = "${dua.arabicText}\n${dua.transliterationEn}\n\"${dua.translationEn}\"",
-                    titleBn = "সুন্নাহ দুআ: ${dua.titleBn}",
-                    bodyBn = "${dua.arabicText}\n${dua.transliterationBn}\n“${dua.translationBn}”",
-                    sourceRef = dua.sourceRef
-                )
-            }
-        // Interleave short everyday Duas every 4th Hikmah slot so they surface naturally throughout the day
-        val merged = ArrayList<KnowledgeMotivationItem>(core.size + shortDuas.size)
-        var duaIdx = 0
-        core.forEachIndexed { idx, item ->
-            merged.add(item)
-            if ((idx + 1) % 3 == 0 && duaIdx < shortDuas.size) {
-                merged.add(shortDuas[duaIdx++])
-            }
-        }
-        while (duaIdx < shortDuas.size) {
-            merged.add(shortDuas[duaIdx++])
-        }
-        merged.mapIndexed { i, item -> item.copy(id = i + 1) }
+        core.mapIndexed { i, item -> item.copy(id = i + 1) }
     }
+
+    fun byId(id: Int): KnowledgeMotivationItem? = items.firstOrNull { it.id == id }
 
     fun forHour(hourOfDay: Int, dayOfYear: Int = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)): KnowledgeMotivationItem {
         val list = items

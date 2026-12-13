@@ -337,7 +337,9 @@ data class ResolvedLocation(
     val latitude: Double,
     val longitude: Double,
     val timeZoneId: String = TimeZone.getDefault().id,
-    val isApproximateNetwork: Boolean = false
+    val isApproximateNetwork: Boolean = false,
+    val altitudeMeters: Double = 0.0,
+    val countryCode: String? = null
 )
 
 sealed interface LocationFetchResult {
@@ -353,10 +355,15 @@ object LocationHelper {
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(7, TimeUnit.SECONDS)
             .build()
-        }
+    }
+
+    fun hasFineLocationPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun hasCoarseLocationPermission(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        hasFineLocationPermission(context) ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     fun isLocationEnabled(context: Context): Boolean {
@@ -369,15 +376,17 @@ object LocationHelper {
         if (!hasCoarseLocationPermission(context)) return LocationFetchResult.PermissionMissing
         if (!isLocationEnabled(context)) return LocationFetchResult.LocationServicesDisabled
 
+        val hasFine = hasFineLocationPermission(context)
         val client = LocationServices.getFusedLocationProviderClient(context)
 
-        // 1. Try fresh Play Services Fused current location (4.5s timeout)
+        // 1. Try fresh Play Services Fused High-Accuracy GPS (works offline via satellites in any village!)
         val cts = CancellationTokenSource()
-        val fusedFresh: Location? = withTimeoutOrNull(4500L) {
+        val priority = if (hasFine) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        val fusedFresh: Location? = withTimeoutOrNull(5500L) {
             suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { cts.cancel() }
                 runCatching {
-                    client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
+                    client.getCurrentLocation(priority, cts.token)
                         .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
                         .addOnFailureListener { if (cont.isActive) cont.resume(null) }
                 }.onFailure {
@@ -386,8 +395,8 @@ object LocationHelper {
             }
         }
 
-        // 2. Try native Android LocationManagerCompat.getCurrentLocation on enabled providers (4s timeout)
-        val nativeFresh: Location? = fusedFresh ?: requestNativeCurrentLocation(context)
+        // 2. Try native Android LocationManager (GPS satellite first when fine permission granted!)
+        val nativeFresh: Location? = fusedFresh ?: requestNativeCurrentLocation(context, hasFine)
 
         // 3. Fallback to cached fused lastLocation or LocationManager lastKnownLocation
         val cachedLocation: Location? = nativeFresh
@@ -403,19 +412,26 @@ object LocationHelper {
             ?: readLocationManagerFallback(context)
 
         if (cachedLocation != null) {
-            val resolvedLabel = reverseGeocodeLabel(context, cachedLocation.latitude, cachedLocation.longitude)
+            val (resolvedLabel, countryCode) = reverseGeocodeDetails(
+                context,
+                cachedLocation.latitude,
+                cachedLocation.longitude
+            )
+            val altitude = if (cachedLocation.hasAltitude()) cachedLocation.altitude.coerceAtLeast(0.0) else 0.0
             return LocationFetchResult.Success(
                 ResolvedLocation(
                     name = resolvedLabel,
                     latitude = cachedLocation.latitude,
                     longitude = cachedLocation.longitude,
                     timeZoneId = TimeZone.getDefault().id,
-                    isApproximateNetwork = false
+                    isApproximateNetwork = false,
+                    altitudeMeters = altitude,
+                    countryCode = countryCode
                 )
             )
         }
 
-        // 4. Online coarse city fallback when GPS/PlayServices returned null (e.g., indoors / restricted HAL)
+        // 4. Online coarse city fallback when GPS/PlayServices returned null
         val networkCoarse = fetchNetworkCityFallback()
         if (networkCoarse != null) {
             return LocationFetchResult.Success(networkCoarse)
@@ -425,17 +441,19 @@ object LocationHelper {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun requestNativeCurrentLocation(context: Context): Location? {
+    private suspend fun requestNativeCurrentLocation(context: Context, preferGps: Boolean): Location? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val providersToTry = listOf(
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.GPS_PROVIDER
-        ).filter { p -> runCatching { lm.isProviderEnabled(p) }.getOrDefault(false) }
+        val orderedProviders = if (preferGps) {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        } else {
+            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        }
+        val providersToTry = orderedProviders.filter { p -> runCatching { lm.isProviderEnabled(p) }.getOrDefault(false) }
 
         for (provider in providersToTry) {
             val loc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val cs = CancellationSignal()
-                withTimeoutOrNull(3500L) {
+                withTimeoutOrNull(4500L) {
                     suspendCancellableCoroutine<Location?> { cont ->
                         cont.invokeOnCancellation { cs.cancel() }
                         runCatching {
@@ -452,7 +470,7 @@ object LocationHelper {
                     }
                 }
             } else {
-                withTimeoutOrNull(3500L) {
+                withTimeoutOrNull(4500L) {
                     suspendCancellableCoroutine<Location?> { cont ->
                         val listener = object : LocationListener {
                             override fun onLocationChanged(location: Location) {
@@ -493,143 +511,46 @@ object LocationHelper {
         return best
     }
 
-    private suspend fun fetchNetworkCityFallback(): ResolvedLocation? = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("https://ipwho.is/")
-                .header("User-Agent", "RuhZenaAndroid/1.0")
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val obj = JSONObject(resp.body?.string().orEmpty())
-                if (!obj.optBoolean("success", false)) return@use null
-                val lat = obj.optDouble("latitude", Double.NaN)
-                val lon = obj.optDouble("longitude", Double.NaN)
-                if (lat.isNaN() || lon.isNaN()) return@use null
-                val city = obj.optString("city").trim()
-                val country = obj.optString("country").trim()
-                val tz = obj.optJSONObject("timezone")?.optString("id")?.ifBlank { null }
-                    ?: TimeZone.getDefault().id
-                val label = listOf(city, country).filter { it.isNotBlank() }.joinToString(", ")
-                    .ifBlank { "Lat %.2f, Lon %.2f".format(Locale.US, lat, lon) }
-                ResolvedLocation(
-                    name = label,
-                    latitude = lat,
-                    longitude = lon,
-                    timeZoneId = tz,
-                    isApproximateNetwork = true
-                )
-            }
+    private suspend fun fetchNetworkCityFallback(): ResolvedLocation? = null
+
+    private suspend fun reverseGeocodeDetails(
+        context: Context,
+        lat: Double,
+        lon: Double
+    ): Pair<String, String?> = withContext(Dispatchers.IO) {
+        val fromPlatform = runCatching {
+            @Suppress("DEPRECATION")
+            val list = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
+            val addr = list?.firstOrNull()
+            val villageOrLocality = listOfNotNull(
+                addr?.subLocality?.takeIf { it.isNotBlank() },
+                addr?.locality?.takeIf { it.isNotBlank() },
+                addr?.subAdminArea?.takeIf { it.isNotBlank() },
+                addr?.adminArea?.takeIf { it.isNotBlank() }
+            ).distinct().take(2)
+            val label = (villageOrLocality + listOfNotNull(addr?.countryName?.takeIf { it.isNotBlank() }))
+                .distinct()
+                .joinToString(", ")
+            if (label.isNotBlank()) label to addr?.countryCode else null
         }.getOrNull()
+        if (fromPlatform != null) return@withContext fromPlatform
+
+        // 100% Built-In Offline nearest-city & coordinate labeler — works offline in any village!
+        val nearest = PrayerCalculator.findNearestCity(lat, lon)
+        val dLat = nearest.latitude - lat
+        val dLon = nearest.longitude - lon
+        val label = if (dLat * dLat + dLon * dLon <= 4.0) {
+            "Near ${nearest.name}"
+        } else {
+            "GPS %.4f, %.4f".format(Locale.US, lat, lon)
+        }
+        label to null
     }
 
-    private suspend fun reverseGeocodeLabel(context: Context, lat: Double, lon: Double): String =
-        withContext(Dispatchers.IO) {
-            val fromPlatform = runCatching {
-                @Suppress("DEPRECATION")
-                val list = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
-                val addr = list?.firstOrNull()
-                listOfNotNull(addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea, addr?.countryName)
-                    .distinct()
-                    .joinToString(", ")
-            }.getOrNull().orEmpty()
-            if (fromPlatform.isNotBlank()) return@withContext fromPlatform
-
-            val fromNominatim = runCatching {
-                val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon&zoom=10"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "RuhZenaAndroid/1.0 (https://github.com/ruhzena)")
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use ""
-                    val body = resp.body?.string().orEmpty()
-                    val obj = JSONObject(body)
-                    val addr = obj.optJSONObject("address")
-                    val city = addr?.optString("city")
-                        ?.ifBlank { addr.optString("town") }
-                        ?.ifBlank { addr.optString("village") }
-                        ?.ifBlank { addr.optString("state") }
-                    val country = addr?.optString("country")
-                    listOfNotNull(city?.takeIf { it.isNotBlank() }, country?.takeIf { it.isNotBlank() })
-                        .joinToString(", ")
-                }
-            }.getOrNull().orEmpty()
-            if (fromNominatim.isNotBlank()) return@withContext fromNominatim
-
-            "Lat %.2f, Lon %.2f".format(Locale.US, lat, lon)
-        }
-
-    suspend fun searchCityOnline(query: String): List<CityPreset> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        if (trimmed.length < 2) return@withContext emptyList()
-
-        val localMatches = PrayerCalculator.cityPresets.filter {
-            it.name.contains(trimmed, ignoreCase = true)
-        }
-
-        val encoded = URLEncoder.encode(trimmed, "UTF-8")
-        val openMeteoMatches = runCatching {
-            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=6&language=en&format=json"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "RuhZenaAndroid/1.0")
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList<CityPreset>()
-                val root = JSONObject(resp.body?.string().orEmpty())
-                val arr = root.optJSONArray("results") ?: return@use emptyList<CityPreset>()
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val item = arr.optJSONObject(i) ?: continue
-                        val name = item.optString("name")
-                        val admin = item.optString("admin1")
-                        val country = item.optString("country")
-                        val lat = item.optDouble("latitude", Double.NaN)
-                        val lon = item.optDouble("longitude", Double.NaN)
-                        val tz = item.optString("timezone").ifBlank { TimeZone.getDefault().id }
-                        if (name.isBlank() || lat.isNaN() || lon.isNaN()) continue
-                        val display = listOf(name, admin, country)
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(", ")
-                        add(CityPreset(display, lat, lon, tz))
-                    }
-                }
-            }
-        }.getOrDefault(emptyList())
-
-        val nominatimMatches = if (openMeteoMatches.isEmpty()) {
-            runCatching {
-                val url = "https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&limit=5"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "RuhZenaAndroid/1.0 (https://github.com/ruhzena)")
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use emptyList<CityPreset>()
-                    val arr = JSONArray(resp.body?.string().orEmpty())
-                    buildList {
-                        for (i in 0 until arr.length()) {
-                            val item = arr.optJSONObject(i) ?: continue
-                            val display = item.optString("display_name")
-                                .split(",")
-                                .take(2)
-                                .joinToString(",")
-                                .trim()
-                            val lat = item.optString("lat").toDoubleOrNull() ?: continue
-                            val lon = item.optString("lon").toDoubleOrNull() ?: continue
-                            if (display.isNotBlank()) {
-                                add(CityPreset(display, lat, lon, TimeZone.getDefault().id))
-                            }
-                        }
-                    }
-                }
-            }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-
-        (localMatches + openMeteoMatches + nominatimMatches).distinctBy { it.name.lowercase(Locale.US) }
+    /**
+     * 100% Built-In Offline City Search across 120+ global cities (zero network dependency).
+     */
+    suspend fun searchCityOnline(query: String): List<CityPreset> = withContext(Dispatchers.Default) {
+        PrayerCalculator.searchCitiesOffline(query, limit = 15)
     }
 }

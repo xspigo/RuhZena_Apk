@@ -52,7 +52,9 @@ data class ExerciseItem(
     val progressionEn: String,
     val progressionBn: String,
     val floorY: Float,
-    val phases: List<ExercisePhaseInfo> // 4 distinct phases (0..3)
+    val phases: List<ExercisePhaseInfo>, // 4 distinct phases (0..3)
+    val equipmentRequired: String = "Bodyweight",
+    val movementPattern: String = "Full Body"
 )
 
 data class WorkoutStation(
@@ -74,7 +76,8 @@ data class WorkoutProgram(
     val durationMinutes: Int,
     val estimatedKcal: Int,
     val accentTag: String,
-    val stations: List<WorkoutStation>
+    val stations: List<WorkoutStation>,
+    val equipmentTag: String = "Bodyweight"
 )
 
 object ExerciseLibrary {
@@ -1211,7 +1214,7 @@ object ExerciseLibrary {
                 )
             )
         )
-    ) + ExpandedExerciseCatalog.extraExercises
+    ) + ExpandedExerciseCatalog.extraExercises + EquipmentExerciseCatalog.equipmentExercises
 
     fun findById(id: String): ExerciseItem = exercises.firstOrNull { it.id == id } ?: exercises.first()
 }
@@ -1345,5 +1348,5 @@ object WorkoutProgramCatalog {
                 WorkoutStation("childs_pose_stretch", durationSec = 35, restAfterSec = 0)
             )
         )
-    ) + ExpandedExerciseCatalog.extraPrograms
+    ) + ExpandedExerciseCatalog.extraPrograms + EquipmentExerciseCatalog.equipmentPrograms
 }

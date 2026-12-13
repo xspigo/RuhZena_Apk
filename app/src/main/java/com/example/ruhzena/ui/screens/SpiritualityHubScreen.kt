@@ -1,5 +1,14 @@
 package com.example.ruhzena.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,8 +59,11 @@ import com.example.ruhzena.data.islamic.QuranReciter
 import com.example.ruhzena.data.local.BookmarkEntity
 import com.example.ruhzena.data.local.UserPreferences
 import com.example.ruhzena.media.AudioPlaybackState
+import com.example.ruhzena.media.OfflineAudioDownloadState
 import com.example.ruhzena.ui.AyahExplanationState
 import com.example.ruhzena.ui.QuranReaderUiState
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.LocalRuhZenaPalette
 
 enum class SpiritualitySubTab { QURAN, PRAYER_QIBLA, ADHKAR_DUA, TASBIH, LESSONS }
@@ -72,6 +84,9 @@ fun SpiritualityHubScreen(
     openQuranReader: Boolean,
     onSetQuranReaderOpen: (Boolean) -> Unit,
     initialShowDua: Boolean = false,
+    pendingDuaId: String? = null,
+    pendingDuaQuery: String? = null,
+    onConsumedPendingDua: () -> Unit = {},
     pendingScrollAyah: Int? = null,
     onConsumedScrollAyah: () -> Unit = {},
     prefs: UserPreferences,
@@ -79,6 +94,7 @@ fun SpiritualityHubScreen(
     ayahExplanationState: AyahExplanationState,
     cachedSurahs: List<Int>,
     audioState: AudioPlaybackState,
+    offlineAudioState: OfflineAudioDownloadState = OfflineAudioDownloadState(),
     bookmarks: List<BookmarkEntity>,
     isOnline: Boolean,
     prayerSchedule: DailyPrayerSchedule,
@@ -101,6 +117,10 @@ fun SpiritualityHubScreen(
     onChangeFontSize: (Int) -> Unit,
     onTogglePronunciation: (Boolean) -> Unit,
     onDownloadAllOffline: () -> Unit,
+    onDownloadSurahAudio: (Int) -> Unit = {},
+    onDownloadAllSurahsAudio: () -> Unit = {},
+    onDownloadAllDuasAudio: () -> Unit = {},
+    onCancelOfflineAudioDownload: () -> Unit = {},
     onToggleBookmark: (BookmarkEntity, Boolean) -> Unit,
     onMarkLastRead: (Int, Int) -> Unit,
     onLoadAyahExplanation: (QuranAyah) -> Unit,
@@ -230,7 +250,11 @@ fun SpiritualityHubScreen(
         }
 
         // Folded-Page Falling Dropdown replacing horizontal sliding tab strip
-        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .tutorialTarget(TutorialTargetKeys.DEEN_SECTION_DROPDOWN)
+        ) {
             FoldedPageDropdown(
                 options = dropdownOptions,
                 selected = selectedTab,
@@ -242,6 +266,7 @@ fun SpiritualityHubScreen(
 
         Spacer(modifier = Modifier.height(2.dp))
 
+        Box(modifier = Modifier.weight(1f)) {
         when (selectedTab) {
             SpiritualitySubTab.QURAN -> QuranReaderSection(
                 prefs = prefs,
@@ -249,6 +274,7 @@ fun SpiritualityHubScreen(
                 ayahExplanationState = ayahExplanationState,
                 cachedSurahNumbers = cachedSurahs,
                 audioState = audioState,
+                offlineAudioState = offlineAudioState,
                 bookmarks = bookmarks,
                 isOnline = isOnline,
                 openSurahDirect = openQuranReader,
@@ -260,11 +286,16 @@ fun SpiritualityHubScreen(
                 onChangeFontSize = onChangeFontSize,
                 onTogglePronunciation = onTogglePronunciation,
                 onDownloadAllOffline = onDownloadAllOffline,
+                onDownloadSurahAudio = onDownloadSurahAudio,
+                onDownloadAllSurahsAudio = onDownloadAllSurahsAudio,
+                onCancelOfflineAudioDownload = onCancelOfflineAudioDownload,
                 onToggleBookmark = onToggleBookmark,
                 onMarkLastRead = onMarkLastRead,
                 onLoadAyahExplanation = onLoadAyahExplanation,
                 onRetryAyahExplanation = onRetryAyahExplanation,
                 onClearAyahExplanation = onClearAyahExplanation,
+                speakingItemId = speakingItemId,
+                onSpeakLocalized = onSpeakLocalized,
                 onAskRuhZebaAi = onAskRuhZebaAi,
                 targetScrollAyah = pendingScrollAyah,
                 onConsumedTargetScroll = onConsumedScrollAyah
@@ -285,8 +316,15 @@ fun SpiritualityHubScreen(
             SpiritualitySubTab.ADHKAR_DUA -> AdhkarAndDuaSection(
                 bookmarks = bookmarks,
                 audioState = audioState,
+                offlineAudioState = offlineAudioState,
+                isOnline = isOnline,
+                onDownloadAllDuasAudio = onDownloadAllDuasAudio,
+                onCancelOfflineAudioDownload = onCancelOfflineAudioDownload,
                 initialShowDua = initialShowDua,
                 initialAdhkarCategory = returnAdhkarCategory,
+                pendingDuaId = pendingDuaId,
+                pendingDuaQuery = pendingDuaQuery,
+                onConsumedPendingDua = onConsumedPendingDua,
                 speakingItemId = speakingItemId,
                 onSpeakArabic = onSpeakArabic,
                 onPlayHumanAudio = onPlayHumanDhikrOrDua,
@@ -307,9 +345,11 @@ fun SpiritualityHubScreen(
             )
             SpiritualitySubTab.LESSONS -> DailyLessonsSection(
                 speakingItemId = speakingItemId,
+                onSpeakArabic = onSpeakArabic,
                 onSpeakLocalized = onSpeakLocalized,
                 onAskRuhZebaAi = onAskRuhZebaAi
             )
+        }
         }
     }
 }

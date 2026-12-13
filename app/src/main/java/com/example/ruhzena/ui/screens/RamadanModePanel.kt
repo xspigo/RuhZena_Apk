@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,7 @@ import com.example.ruhzena.core.i18n.AppLanguage
 import com.example.ruhzena.core.i18n.LocalAppLanguage
 import com.example.ruhzena.core.i18n.LocalStrings
 import com.example.ruhzena.core.ui.GlassCard
+import com.example.ruhzena.core.ui.SafeFullScreenDialog
 import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.GoldSourceTag
 import com.example.ruhzena.core.ui.StatusPillBadge
@@ -198,10 +200,7 @@ fun RamadanTrackerDialog(
         prefs.ramadanCompletedJuzCsv.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss) {
         BackHandler { onDismiss() }
 
         Surface(
@@ -213,7 +212,7 @@ fun RamadanTrackerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(bottom = 10.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -241,7 +240,7 @@ fun RamadanTrackerDialog(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Countdown Hero Card

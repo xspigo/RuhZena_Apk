@@ -157,9 +157,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sunan Abi Dawud 850 • Tirmidhi 284",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:850",
-            hisnChapterId = 22,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_before_taslim",
@@ -201,9 +201,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sunan Abi Dawud 1522 • An-Nasa'i 1303",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:1522",
-            hisnChapterId = 25,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_qunut_witr",
@@ -245,9 +245,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sahih al-Bukhari 3282 • Muslim 2610",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:3282",
-            hisnChapterId = 51,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_calamity_loss",
@@ -267,9 +267,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Quran 2:156 • Sahih Muslim 918b",
             grading = "Quran • Sahih",
             sourceUrl = "https://sunnah.com/muslim:918b",
-            hisnChapterId = 57,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_visiting_sick",
@@ -289,9 +289,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sunan Abi Dawud 3106 • Tirmidhi 2083",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:3106",
-            hisnChapterId = 55,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_protecting_children",
@@ -311,9 +311,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sahih al-Bukhari 3371",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:3371",
-            hisnChapterId = 54,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_all_believers_ibrahim",
@@ -465,9 +465,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Al-Adab al-Mufrad 716 (Sahih)",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/adab:716",
-            hisnChapterId = 94,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_market_workplace",
@@ -487,9 +487,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Jami' at-Tirmidhi 3428 • Ibn Majah 2235",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/tirmidhi:3428",
-            hisnChapterId = 79,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_bad_character",
@@ -509,9 +509,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Jami' at-Tirmidhi 3591",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:3591",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_good_ending",
@@ -530,10 +530,10 @@ object ExpandedDuaCatalog {
             explanationBn = "জীবনের প্রতিটি কাজ ও চূড়ান্ত পরিণতি যেন সম্মান ও ঈমানের সাথে শেষ হয়—তার জন্য অসাধারণ দুআ (মুসনাদে আহমাদ ১৭৬২৮)।",
             sourceRef = "Musnad Ahmad 17628 (Hasan)",
             grading = "Hasan",
-            sourceUrl = "https://sunnah.com/ahmad",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            sourceUrl = "",
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_when_pleased_or_tested",
@@ -553,9 +553,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sunan Ibn Majah 3803",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/ibnmajah:3803",
-            hisnChapterId = 86,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_gratitude_someone",
@@ -575,9 +575,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Jami' at-Tirmidhi 2035",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:2035",
-            hisnChapterId = 88,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_light_in_heart",
@@ -619,9 +619,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Jami' at-Tirmidhi 3490",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/tirmidhi:3490",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_refuge_useless_knowledge",
@@ -641,9 +641,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sahih Muslim 2722",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/muslim:2722",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_righteous_end_yusuf",
@@ -685,9 +685,9 @@ object ExpandedDuaCatalog {
             sourceRef = "Sahih Muslim 975",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/muslim:975",
-            hisnChapterId = 63,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_ease_for_parents_nuh",
@@ -773,7 +773,7 @@ object ExpandedDuaCatalog {
             sourceRef = "Sahih Muslim 2654",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/muslim:2654",
-            hisnChapterId = 27,
+            hisnChapterId = null,
             humanVoiceLabelEn = "Hisn al-Muslim Reciter",
             humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
         ),
@@ -795,7 +795,7 @@ object ExpandedDuaCatalog {
             sourceRef = "Sunan Abi Dawud 1537",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:1537",
-            hisnChapterId = 37,
+            hisnChapterId = null,
             humanVoiceLabelEn = "Hisn al-Muslim Reciter",
             humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
         ),

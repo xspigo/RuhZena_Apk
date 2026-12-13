@@ -227,10 +227,10 @@ object IslamicLearningCatalog {
             stepNumber = 2,
             titleEn = "Mouth, Nose & Wash Entire Face",
             titleBn = "কুলি করা, নাক পরিষ্কার ও মুখমণ্ডল ধোয়া",
-            arabicPhrase = "فَاغْسِلُوا وُجُوهَكُمْ",
-            transliteration = "Faghsilu wujuhakum",
-            detailEn = "Rinse mouth (3×) and inhale gently into nostrils and blow out (3×). Then wash the whole face (forehead hairline to chin, ear to ear) 3 times (Fard).",
-            detailBn = "৩ বার কুলি করুন ও ৩ বার নাকে পানি দিয়ে পরিষ্কার করুন। এরপর কপালের চুলের গোড়া থেকে থুতনির নিচ ও এক কান থেকে অন্য কান পর্যন্ত সম্পূর্ণ মুখমণ্ডল ৩ বার ধৌত করুন (ফরজ)।",
+            arabicPhrase = "",
+            transliteration = "",
+            detailEn = "Perform silently (no specific spoken Dua is prescribed). Rinse mouth (3×) and inhale gently into nostrils and blow out (3×). Then wash the whole face (forehead hairline to chin, ear to ear) 3 times (Fard).",
+            detailBn = "নীরবে সম্পন্ন করুন (নির্দিষ্ট কোনো দুআ নেই)। ৩ বার কুলি করুন ও ৩ বার নাকে পানি দিয়ে পরিষ্কার করুন। এরপর কপালের চুলের গোড়া থেকে থুতনির নিচ ও এক কান থেকে অন্য কান পর্যন্ত সম্পূর্ণ মুখমণ্ডল ৩ বার ধৌত করুন (ফরজ)।",
             rulingTag = "Fard (Face)",
             pose = VisualPracticePose.WUDU_HANDS_FACE,
             sourceRef = "Quran 5:6",
@@ -242,10 +242,10 @@ object IslamicLearningCatalog {
             stepNumber = 3,
             titleEn = "Forearms, Head Wipe & Feet",
             titleBn = "কনুইসহ হাত ধোয়া, মাথা মাসাহ ও পা ধোয়া",
-            arabicPhrase = "وَأَيْدِيَكُمْ إِلَى الْمَرَافِقِ",
-            transliteration = "Wa aydiyakum ilal-marafiq",
-            detailEn = "Wash right then left arm thoroughly past the elbows (3×, Fard). Wipe wet hands over the head and ears once (Masah, Fard). Wash both feet including ankles (3×, Fard), then recite Shahadah Dua.",
-            detailBn = "ডান ও বাম হাত কনুইসহ ৩ বার ধুয়ে নিন (ফরজ)। ভেজা হাতে একবার মাথা ও কান মাসাহ করুন (ফরজ)। উভয় পা টাখনুসহ ৩ বার ধুয়ে কালিমা শাহাদাত পাঠ করুন।",
+            arabicPhrase = "",
+            transliteration = "",
+            detailEn = "Perform silently (no specific spoken Dua during washing). Wash right then left arm thoroughly past the elbows (3×, Fard). Wipe wet hands over the head and ears once (Masah, Fard). Wash both feet including ankles (3×, Fard), then recite the post-Wudu Shahadah Dua.",
+            detailBn = "ধোয়ার সময় নীরবে সম্পন্ন করুন (নির্দিষ্ট কোনো দুআ নেই)। ডান ও বাম হাত কনুইসহ ৩ বার ধুয়ে নিন (ফরজ)। ভেজা হাতে একবার মাথা ও কান মাসাহ করুন (ফরজ)। উভয় পা টাখনুসহ ৩ বার ধুয়ে অজু শেষে কালিমা শাহাদাত দুআ পাঠ করুন।",
             rulingTag = "Fard Steps",
             pose = VisualPracticePose.WUDU_ARMS_FEET,
             sourceRef = "Muslim 234 • Quran 5:6",
@@ -550,29 +550,29 @@ object IslamicLearningCatalog {
             titleBn = "আস-সাদিক আল-আমীন (সত্যবাদী ও বিশ্বস্ত)",
             moralEn = "Always tell the truth and keep promises—Allah loves honesty!",
             moralBn = "সর্বদা সত্য কথা বলো ও আমানত রক্ষা করো—আল্লাহ সত্যবাদীদের ভালোবাসেন।",
-            storyEn = "Even before Prophethood, everyone in Makkah trusted Muhammad (pbuh) with their valuables because he never broke a promise and always spoke the truth with kindness.",
-            storyBn = "নবুয়তের আগে থেকেই মক্কার সবাই মুহাম্মদ (সা.)-কে 'আল-আমীন' (বিশ্বস্ত) ডাকত, কারণ তিনি কখনো মিথ্যা বলতেন না এবং সবার আমানত যত্নে ফিরিয়ে দিতেন।",
-            sourceRef = "Bukhari 2684 (Sirah)"
+            storyEn = "Even before Prophethood, everyone in Makkah called Muhammad (ﷺ) 'As-Sadiq Al-Amin' (The Truthful, The Trustworthy) and entrusted him with their valuables. When he stood atop Mount Safa and asked Quraysh whether they would believe him if he warned of an army behind the mountain, they unanimously testified: 'Yes, we have never known you to tell a single lie!'",
+            storyBn = "নবুয়তের আগে থেকেই মক্কার সবাই মুহাম্মদ (ﷺ)-কে 'আস-সাদিক আল-আমীন' (সত্যবাদী ও বিশ্বস্ত) বলে ডাকত এবং নিজেদের মূল্যবান আমানত তাঁর কাছে জমা রাখত। সাফা পাহাড়ে দাঁড়িয়ে তিনি যখন কুরাইশদের জিজ্ঞাসা করলেন তারা তাঁকে বিশ্বাস করবে কিনা, তারা একবাক্যে সাক্ষ্য দিয়েছিল: 'হ্যাঁ, আমরা আপনাকে কখনো মিথ্যা বলতে দেখিনি!'",
+            sourceRef = "Sahih al-Bukhari 4770"
         ),
         KidsStoryCard(
             id = "kids_kindness_animals",
             titleEn = "Mercy to Every Living Creature",
             titleBn = "পশুপাখি ও সব সৃষ্টির প্রতি দয়া",
-            moralEn = "Giving water or kindness to any animal brings reward from Allah.",
-            moralBn = "পশুপাখিকে পানি পান করানো বা দয়া দেখানোও একটি বড় নেক কাজ।",
-            storyEn = "The Prophet (pbuh) taught that a thirsty traveler was forgiven because he climbed down a well to give water to a panting dog! Every small act of care counts.",
-            storyBn = "নবীজি (সা.) বলেছেন, এক তৃষ্ণার্ত মানুষ পিপাসার্ত কুকুরকে কূপ থেকে পানি তুলে খাইয়েছিল বলে আল্লাহ তাকে মাফ করে দিয়েছিলেন।",
-            sourceRef = "Bukhari 2466"
+            moralEn = "Giving water or kindness to any living creature brings immense reward from Allah.",
+            moralBn = "পশুপাখি ও যেকোনো প্রাণীকে পানি পান করানো বা দয়া দেখানোও একটি বড় নেক কাজ।",
+            storyEn = "The Prophet (ﷺ) narrated that a thirsty traveler climbed down into a well and drank. Coming out, he saw a dog panting and licking moist earth from severe thirst. Feeling mercy, he climbed back down, filled his leather shoe with water, held it in his mouth while climbing up, and gave the dog a drink—so Allah appreciated his kindness and forgave his sins!",
+            storyBn = "নবীজি (ﷺ) বর্ণনা করেন, এক তৃষ্ণার্ত পথিক কূপে নেমে পানি পান করলেন। উঠে এসে দেখলেন একটি কুকুর প্রচণ্ড পিপাসায় হাঁপাচ্ছে ও ভেজা মাটি চাটছে। দয়াপরবশ হয়ে তিনি আবার কূপে নেমে নিজের চামড়ার মোজায় পানি ভরে কুকুরটিকে পান করালেন—আল্লাহ তাঁর এই দয়ায় সন্তুষ্ট হয়ে তাঁর গুনাহ ক্ষমা করে দিলেন!",
+            sourceRef = "Sahih al-Bukhari 2466"
         ),
         KidsStoryCard(
             id = "kids_bismillah",
             titleEn = "The Superpower of 'Bismillah'",
             titleBn = "'বিসমিল্লাহ' বলার সুন্দর অভ্যাস",
-            moralEn = "Start eating, drinking, studying, and stepping outside with Bismillah.",
-            moralBn = "খাওয়া, পান করা, পড়াশোনা ও ঘর থেকে বের হওয়ার আগে 'বিসমিল্লাহ' বললে কাজে বরকত হয়।",
-            storyEn = "The Prophet (pbuh) gently taught young Umar ibn Abi Salamah: 'Say Bismillah, eat with your right hand, and eat from what is closest to you!'",
-            storyBn = "নবীজি (সা.) ছোট্ট উমর ইবনে আবী সালামাকে আদর করে শিখিয়েছিলেন: 'খাবারের আগে বিসমিল্লাহ বলো, ডান হাতে খাও এবং নিজের সামনের দিক থেকে খাও!'",
-            sourceRef = "Bukhari 5376"
+            moralEn = "Start eating with Bismillah, use your right hand, and eat politely from what is closest to you.",
+            moralBn = "খাবারের শুরুতে 'বিসমিল্লাহ' বলো, ডান হাতে খাও এবং নিজের সামনের দিক থেকে ভদ্রভাবে খাও।",
+            storyEn = "When young Umar ibn Abi Salamah (RA) was a boy eating beside the Prophet (ﷺ), his hand wandered all over the dish. With warmth and gentle patience, the Prophet (ﷺ) taught him three golden manners: 'O young boy! Mention the name of Allah (Bismillah), eat with your right hand, and eat from what is nearest to you.'",
+            storyBn = "ছোট্ট উমর ইবনে আবী সালামা (রা.) যখন নবীজি (ﷺ)-এর সাথে খেতে বসেছিলেন, তাঁর হাত পাত্রের চারদিকে ঘুরছিল। নবীজি (ﷺ) অত্যন্ত স্নেহ ও কোমলভাবে তাঁকে তিনটি সুন্দর আদব শিখিয়েছিলেন: 'হে বৎস! আল্লাহর নাম নাও (বিসমিল্লাহ), ডান হাতে খাও এবং নিজের সামনের দিক থেকে খাও!'",
+            sourceRef = "Sahih al-Bukhari 5376"
         )
     )
 }

@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,6 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.ruhzena.core.i18n.AppLanguage
 import com.example.ruhzena.core.i18n.LocalAppLanguage
 import com.example.ruhzena.core.ui.GlassCard
+import com.example.ruhzena.core.ui.SafeFullScreenDialog
 import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.StatusPillBadge
 import com.example.ruhzena.data.islamic.IslamicContentData
@@ -117,9 +121,23 @@ fun GlobalSearchDialog(
             }
         }
         if (filterType == "ALL" || filterType == "DUA") {
+            val duaTokens = q
+                .replace("gusl", "ghusl")
+                .replace("ghusal", "ghusl")
+                .replace("gusal", "ghusl")
+                .replace("wazu", "wudu")
+                .replace("wuzu", "wudu")
+                .replace("namaz", "salah")
+                .replace("toilet", "washroom")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
             IslamicContentData.duaList.filter { d ->
-                q.isEmpty() || d.titleEn.lowercase().contains(q) || d.titleBn.contains(q) ||
-                    d.categoryEn.lowercase().contains(q) || d.translationEn.lowercase().contains(q)
+                if (duaTokens.isEmpty()) true else {
+                    val haystack = "${d.titleEn.lowercase()} ${d.titleBn} ${d.categoryEn.lowercase()} ${d.categoryBn} ${d.translationEn.lowercase()} ${d.translationBn} ${d.transliterationEn.lowercase()} ${d.pronunciationNoteEn.lowercase()} ${d.explanationEn.lowercase()} ${d.explanationBn}"
+                    duaTokens.all { haystack.contains(it) } ||
+                        d.titleEn.lowercase().contains(q) ||
+                        d.titleBn.contains(q)
+                }
             }.take(if (q.isEmpty()) 4 else 20).forEach { d ->
                 list += SearchHitItem(
                     id = "dua_${d.id}",
@@ -159,10 +177,7 @@ fun GlobalSearchDialog(
         list
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss) {
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier
@@ -228,7 +243,7 @@ fun GlobalSearchDialog(
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(hits, key = { it.id }) { hit ->
@@ -287,10 +302,7 @@ fun BookmarksHubDialog(
         if (selectedType == "ALL") bookmarks else bookmarks.filter { it.itemType == selectedType }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss) {
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier

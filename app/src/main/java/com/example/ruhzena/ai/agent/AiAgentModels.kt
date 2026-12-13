@@ -87,6 +87,7 @@ data class QueryProfile(
     val domain: QueryDomain,
     val complexity: QueryComplexity,
     val requiresVision: Boolean = false,
+    val hasBinaryDocuments: Boolean = false,
     val requiresStructuredJson: Boolean = false,
     val estimatedInputTokens: Int = 400
 )
@@ -125,6 +126,15 @@ data class ProviderHealthState(
     fun isInCooldown(nowMillis: Long): Boolean = cooldownUntilMillis > nowMillis
 }
 
+data class AiAttachmentPayload(
+    val displayName: String,
+    val mimeType: String,
+    val bytes: ByteArray? = null,
+    val extractedText: String? = null,
+    val isImage: Boolean = false,
+    val sizeBytes: Long = 0L
+)
+
 data class ChatTurn(
     val isUser: Boolean,
     val content: String,
@@ -134,10 +144,12 @@ data class ChatTurn(
 data class AgentRequestPayload(
     val systemPrompt: String,
     val messages: List<ChatTurn>,
-    val maxOutputTokens: Int = 1400,
+    val attachments: List<AiAttachmentPayload> = emptyList(),
+    val maxOutputTokens: Int = 8_192,
     val temperature: Double = 0.55,
     val expectJson: Boolean = false,
-    val streamTimeoutMs: Long = 30_000L
+    val streamTimeoutMs: Long = 60_000L,
+    val enableWebGrounding: Boolean = false
 )
 
 @Serializable
@@ -175,7 +187,9 @@ sealed interface AgentStreamEvent {
         val usedFailover: Boolean,
         val attemptCount: Int,
         val servedByProvider: AiProviderId,
-        val servedByModelId: String
+        val servedByModelId: String,
+        val suggestedTitle: String? = null,
+        val videoLinks: List<String> = emptyList()
     ) : AgentStreamEvent
 
     data class Failed(

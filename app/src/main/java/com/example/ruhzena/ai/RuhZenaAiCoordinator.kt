@@ -60,19 +60,14 @@ class RuhZenaAiCoordinator {
             val saidSalam = qLower.contains("salam") || qLower.contains("সালাম")
             val greetingReply = when {
                 saidSalam -> if (isBn) {
-                    "ওয়া আলাইকুমুস সালাম ওয়া রাহমাতুল্লাহ! আমি আপনার প্রশ্ন শুনতে প্রস্তুত। নিজের ভাষায় যেকোনো প্রশ্ন করুন।"
+                    "ওয়া আলাইকুমুস সালাম ওয়া রাহমাতুল্লাহি ওয়া বারাকাতুহু! আলহামদুলিল্লাহ, আমি আপনার সাহায্যের জন্য প্রস্তুত। কুরআনের যেকোনো সূরা, দৈনন্দিন দুআ, নামাজ বা ব্যক্তিগত সুস্থতা সম্পর্কে জিজ্ঞাসা করুন।"
                 } else {
-                    "Wa Alaikumus Salam wa Rahmatullah! Ask any question naturally—or enter a verse reference like 2:255 or 103:1."
-                }
-                alreadyGreetedInSession -> if (isBn) {
-                    "জি, বলুন! আপনার পরবর্তী প্রশ্নটি কী?"
-                } else {
-                    "I'm right here — what would you like to ask next?"
+                    "Wa Alaikumus Salam wa Rahmatullahi wa Barakatuh! Alhamdulillah, I am honored to assist you. Ask about any Surah, daily Sunnah Dua, Salah/Wudu, or personal wellness — and I can guide you straight to it inside RuhZena."
                 }
                 else -> if (isBn) {
-                    "আসসালামু আলাইকুম! একটি সুন্দর সুন্নাহ টিপস: সাধারণ 'হ্যালো/হাই'-এর বদলে মুসলমানদের একে অপরকে 'আসসালামু আলাইকুম' (আপনার ওপর শান্তি বর্ষিত হোক) বলে সম্ভাষণ জানানো উত্তম—আর কেউ সালাম দিলে তবেই উত্তরে 'ওয়া আলাইকুমুস সালাম' বলা হয়। আজ আপনাকে কীভাবে সাহায্য করতে পারি?"
+                    "আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহি ওয়া বারাকাতুহু! একটি সুন্দর সুন্নাহ আদব: সাধারণ 'হ্যালো/হাই'-এর বদলে একে অপরকে 'আসসালামু আলাইকুম' বলে সম্ভাষণ জানানো বরকতময়। আজ আপনাকে কীভাবে সাহায্য করতে পারি?"
                 } else {
-                    "Assalamu Alaikum! A quick gentle tip: instead of 'hi' or 'hello', the Prophetic Sunnah greeting is 'Assalamu Alaikum' (Peace be upon you), and we reply 'Wa Alaikumus Salam' only when someone greets us with Salam first. How can I help you today?"
+                    "Assalamu Alaikum wa Rahmatullahi wa Barakatuh! A gentle Sunnah reminder: greeting with 'Assalamu Alaikum' spreads peace and earns reward. How may I assist you today, In sha Allah?"
                 }
             }
             return@withContext AiEvidenceResponse(
@@ -163,6 +158,10 @@ class RuhZenaAiCoordinator {
                 }
             }
 
+            val fallbackSalam = if (!alreadyGreetedInSession) {
+                if (isBn) "আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহি ওয়া বারাকাতুহু।\n\n"
+                else "Assalamu Alaikum wa Rahmatullahi wa Barakatuh.\n\n"
+            } else ""
             return@withContext AiEvidenceResponse(
                 topic = query.take(64),
                 quranicEvidence = if (isBn) {
@@ -185,8 +184,9 @@ class RuhZenaAiCoordinator {
                 } else {
                     "Recognized scholarly opinions (Ikhtilaf) may vary across context and juristic schools."
                 },
-                aiSynthesis = fallbackGuidance,
+                aiSynthesis = fallbackSalam + fallbackGuidance,
                 sourceLinks = listOf("https://quran.com/16/43", "https://sunnah.com/bukhari:52"),
+                actionTags = RuhZenaInAppRouter.detectInAppActions(query, fallbackGuidance),
                 retrievalModeLabel = retrievalLabel
             )
         }
@@ -283,6 +283,11 @@ class RuhZenaAiCoordinator {
             if (onlineQuranMatches.isNotEmpty()) add("https://alquran.cloud")
         }.distinct()
 
+        val openingSalam = if (!alreadyGreetedInSession) {
+            if (isBn) "আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহি ওয়া বারাকাতুহু।\n\n"
+            else "Assalamu Alaikum wa Rahmatullahi wa Barakatuh.\n\n"
+        } else ""
+
         AiEvidenceResponse(
             topic = if (preferWebPrimary && webSnippet != null) webSnippet.title
             else topLocal?.let { if (isBn) it.topicBn else it.topicEn }
@@ -292,8 +297,9 @@ class RuhZenaAiCoordinator {
             hadithEvidence = hadithEvidence,
             scholarlyExplanations = scholarly,
             scholarlyDifferences = ikhtilaf,
-            aiSynthesis = finalSynthesis,
+            aiSynthesis = openingSalam + finalSynthesis,
             sourceLinks = links,
+            actionTags = RuhZenaInAppRouter.detectInAppActions(query, finalSynthesis),
             retrievalModeLabel = retrievalLabel
         )
     }

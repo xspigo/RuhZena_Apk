@@ -46,12 +46,15 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import com.example.ruhzena.core.ui.RuhZenaLoadingRing
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -100,6 +103,7 @@ import com.example.ruhzena.core.i18n.LocalStrings
 import com.example.ruhzena.core.ui.FoldedDropdownOption
 import com.example.ruhzena.core.ui.FoldedPageDropdown
 import com.example.ruhzena.core.ui.GlassCard
+import com.example.ruhzena.core.ui.SafeFullScreenDialog
 import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.GoldSourceTag
 import com.example.ruhzena.core.ui.SegmentedGlassTabRow
@@ -116,7 +120,10 @@ import com.example.ruhzena.data.local.BookmarkEntity
 import com.example.ruhzena.data.local.UserPreferences
 import com.example.ruhzena.media.AudioPlaybackState
 import com.example.ruhzena.media.LocalRuhZenaSound
+import com.example.ruhzena.media.OfflineAudioDownloadState
 import com.example.ruhzena.notifications.MotivationKnowledgeCatalog
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalRuhZenaPalette
@@ -132,8 +139,15 @@ private sealed interface SelectedPracticeDetail {
 fun AdhkarAndDuaSection(
     bookmarks: List<BookmarkEntity>,
     audioState: AudioPlaybackState,
+    offlineAudioState: OfflineAudioDownloadState = OfflineAudioDownloadState(),
+    isOnline: Boolean = true,
+    onDownloadAllDuasAudio: () -> Unit = {},
+    onCancelOfflineAudioDownload: () -> Unit = {},
     initialShowDua: Boolean = false,
     initialAdhkarCategory: AdhkarCategory? = null,
+    pendingDuaId: String? = null,
+    pendingDuaQuery: String? = null,
+    onConsumedPendingDua: () -> Unit = {},
     speakingItemId: String? = null,
     onSpeakArabic: (itemId: String, arabicText: String, fallbackSpeech: String) -> Unit = { _, _, _ -> },
     onPlayHumanAudio: (
@@ -163,6 +177,22 @@ fun AdhkarAndDuaSection(
     var selectedDetail by remember { mutableStateOf<SelectedPracticeDetail?>(null) }
     val adhkarProgress = remember { mutableStateMapOf<String, Int>() }
 
+    LaunchedEffect(pendingDuaId, pendingDuaQuery) {
+        if (!pendingDuaId.isNullOrBlank()) {
+            showDua = true
+            val match = IslamicContentData.duaList.find { it.id.equals(pendingDuaId, ignoreCase = true) }
+            if (match != null) {
+                selectedDetail = SelectedPracticeDetail.Dua(match)
+            }
+            onConsumedPendingDua()
+        } else if (!pendingDuaQuery.isNullOrBlank()) {
+            showDua = true
+            selectedDuaCategory = "ALL"
+            searchQuery = pendingDuaQuery
+            onConsumedPendingDua()
+        }
+    }
+
     selectedDetail?.let { detail ->
         BackHandler { selectedDetail = null }
         when (detail) {
@@ -177,6 +207,8 @@ fun AdhkarAndDuaSection(
                 PracticeFullDetailView(
                     categoryLabel = "${item.sourceRef} • ${item.grading}",
                     title = title,
+                    canonicalTitleEn = item.titleEn,
+                    canonicalCategoryEn = "Morning & Evening Adhkar",
                     arabicText = item.arabicText,
                     pronunciation = if (isBn) item.transliterationBn else item.transliterationEn,
                     pronunciationTip = if (isBn) {
@@ -189,7 +221,7 @@ fun AdhkarAndDuaSection(
                     sourceText = "${item.sourceRef} (${item.grading})",
                     sourceUrl = item.sourceUrl,
                     voiceLabel = voiceLabel,
-                    isPlaying = isThisTrack && audioState.isPlaying,
+                    isPlaying = (isThisTrack && audioState.isPlaying) || speakingItemId == "dua_${item.id}" || speakingItemId == "adhkar_ar_${item.id}",
                     isBuffering = isThisTrack && audioState.isBuffering,
                     isBookmarked = isSaved,
                     onBack = { selectedDetail = null },
@@ -202,6 +234,9 @@ fun AdhkarAndDuaSection(
                             item.hisnChapterId,
                             item.arabicText
                         )
+                    },
+                    onSpeakArabicDirect = {
+                        onSpeakArabic("adhkar_ar_${item.id}", item.arabicText, item.transliterationEn)
                     },
                     onToggleBookmark = {
                         onToggleBookmark(
@@ -230,6 +265,8 @@ fun AdhkarAndDuaSection(
                 PracticeFullDetailView(
                     categoryLabel = if (isBn) dua.categoryBn else dua.categoryEn,
                     title = title,
+                    canonicalTitleEn = dua.titleEn,
+                    canonicalCategoryEn = dua.categoryEn,
                     arabicText = dua.arabicText,
                     pronunciation = if (isBn) dua.transliterationBn else dua.transliterationEn,
                     pronunciationTip = if (isBn) dua.pronunciationNoteBn else dua.pronunciationNoteEn,
@@ -238,7 +275,7 @@ fun AdhkarAndDuaSection(
                     sourceText = "${dua.sourceRef} • ${dua.grading}",
                     sourceUrl = dua.sourceUrl,
                     voiceLabel = voiceLabel,
-                    isPlaying = isThisTrack && audioState.isPlaying,
+                    isPlaying = (isThisTrack && audioState.isPlaying) || speakingItemId == "dua_${dua.id}" || speakingItemId == "dua_ar_${dua.id}",
                     isBuffering = isThisTrack && audioState.isBuffering,
                     isBookmarked = isSaved,
                     onBack = { selectedDetail = null },
@@ -251,6 +288,9 @@ fun AdhkarAndDuaSection(
                             dua.hisnChapterId,
                             dua.arabicText
                         )
+                    },
+                    onSpeakArabicDirect = {
+                        onSpeakArabic("dua_ar_${dua.id}", dua.arabicText, dua.transliterationEn)
                     },
                     onToggleBookmark = {
                         onToggleBookmark(
@@ -280,7 +320,7 @@ fun AdhkarAndDuaSection(
         modifier = Modifier
             .fillMaxSize()
             .testTag("adhkar_dua_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -290,8 +330,104 @@ fun AdhkarAndDuaSection(
                     SegmentedTabItem(true, strings.duaSection, "toggle_dua_tab")
                 ),
                 selected = showDua,
-                onSelect = { showDua = it }
+                onSelect = { showDua = it },
+                modifier = Modifier.tutorialTarget(TutorialTargetKeys.ADHKAR_DUA_SWITCH)
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            // Offline Human Voice Status Banner for Duas & Adhkar (Real Qari & Hisn al-Muslim MP3s)
+            val totalPractice = offlineAudioState.totalDuasCount
+            val readyPractice = offlineAudioState.downloadedDuasCount
+            val allPracticeReady = totalPractice > 0 && readyPractice >= totalPractice
+            val isDownloadingDuas = offlineAudioState.isDownloading && offlineAudioState.mode == "DUAS"
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("duas_offline_human_audio_card"),
+                accentBorder = allPracticeReady || isDownloadingDuas,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (allPracticeReady) Icons.Default.OfflinePin else Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            tint = if (allPracticeReady) palette.accentSoft else palette.gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = when {
+                                    isDownloadingDuas -> offlineAudioState.statusMessage.ifBlank {
+                                        if (isBn) "দুআ ও যিকিরের মানব কণ্ঠ সেভ হচ্ছে..." else "Saving Dua & Adhkar human voices..."
+                                    }
+                                    allPracticeReady -> if (isBn) "সব দুআ ও যিকিরের মানব কণ্ঠ অফলাইনে প্রস্তুত" else "All Duas & Adhkar Human Voices Ready Offline"
+                                    else -> if (isBn) "মানব কণ্ঠ অফলাইন ($readyPractice/$totalPractice প্রস্তুত)" else "Human Voices Offline ($readyPractice/$totalPractice ready)"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (allPracticeReady) palette.accentSoft else palette.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isBn) "হিসনুল মুসলিম ও ক্বারীর আসল কণ্ঠ (রোবটিক TTS নয়)" else "Authentic Hisn al-Muslim & Qari recordings (no robotic TTS)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (isDownloadingDuas) {
+                        GlassFilterChip(
+                            label = if (isBn) "বিরতি" else "Pause",
+                            selected = true,
+                            onClick = onCancelOfflineAudioDownload
+                        )
+                    } else if (!allPracticeReady && isOnline) {
+                        GlassFilterChip(
+                            label = if (isBn) "সব সেভ করুন" else "Save All",
+                            selected = false,
+                            icon = Icons.Default.CloudDownload,
+                            onClick = onDownloadAllDuasAudio,
+                            modifier = Modifier.testTag("download_all_duas_audio_button")
+                        )
+                    }
+                }
+                if (isDownloadingDuas && offlineAudioState.totalUnits > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = {
+                            (offlineAudioState.completedUnits.toFloat() / offlineAudioState.totalUnits.toFloat())
+                                .coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = palette.accentSoft,
+                        trackColor = palette.borderNeutral.copy(alpha = 0.4f)
+                    )
+                }
+            }
+            if (audioState.isDhikrMode && !audioState.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = audioState.errorMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.coral,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
@@ -319,10 +455,14 @@ fun AdhkarAndDuaSection(
                     focusedTextColor = palette.textPrimary,
                     unfocusedTextColor = palette.textPrimary
                 ),
-                modifier = Modifier.fillMaxWidth().testTag("adhkar_dua_search_input")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.ADHKAR_DUA_SEARCH)
+                    .testTag("adhkar_dua_search_input")
             )
 
             Spacer(modifier = Modifier.height(8.dp))
+            Box(modifier = Modifier.tutorialTarget(TutorialTargetKeys.ADHKAR_DUA_CATEGORY)) {
             if (!showDua) {
                 val adhkarCatOptions = remember(isBn, strings) {
                     listOf(
@@ -400,6 +540,7 @@ fun AdhkarAndDuaSection(
                     sectionLabel = if (isBn) "দুআর বিভাগ" else "Dua Category",
                     triggerTestTag = "dua_category_dropdown"
                 )
+            }
             }
         }
 
@@ -741,16 +882,40 @@ fun AdhkarAndDuaSection(
             }
         } else {
             val q = searchQuery.trim().lowercase()
+            val normalizedTokens = q
+                .replace("gusl", "ghusl")
+                .replace("ghusal", "ghusl")
+                .replace("gusal", "ghusl")
+                .replace("wazu", "wudu")
+                .replace("wuzu", "wudu")
+                .replace("namaz", "salah")
+                .replace("toilet", "washroom")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
             val filteredDuas = IslamicContentData.duaList.filter { dua ->
                 val matchesCat = selectedDuaCategory == "ALL" || dua.categoryEn == selectedDuaCategory
-                val matchesSearch = q.isEmpty() ||
-                    dua.titleEn.lowercase().contains(q) ||
-                    dua.titleBn.contains(q) ||
-                    dua.categoryEn.lowercase().contains(q) ||
-                    dua.categoryBn.contains(q) ||
-                    dua.translationEn.lowercase().contains(q) ||
-                    dua.transliterationEn.lowercase().contains(q) ||
-                    dua.sourceRef.lowercase().contains(q)
+                val matchesSearch = if (normalizedTokens.isEmpty()) {
+                    true
+                } else {
+                    val haystack = buildString {
+                        append(dua.titleEn.lowercase()).append(' ')
+                        append(dua.titleBn).append(' ')
+                        append(dua.categoryEn.lowercase()).append(' ')
+                        append(dua.categoryBn).append(' ')
+                        append(dua.translationEn.lowercase()).append(' ')
+                        append(dua.translationBn).append(' ')
+                        append(dua.transliterationEn.lowercase()).append(' ')
+                        append(dua.transliterationBn).append(' ')
+                        append(dua.pronunciationNoteEn.lowercase()).append(' ')
+                        append(dua.pronunciationNoteBn).append(' ')
+                        append(dua.explanationEn.lowercase()).append(' ')
+                        append(dua.explanationBn).append(' ')
+                        append(dua.sourceRef.lowercase())
+                    }
+                    normalizedTokens.all { token -> haystack.contains(token) } ||
+                        dua.titleEn.lowercase().contains(q) ||
+                        dua.titleBn.contains(q)
+                }
                 matchesCat && matchesSearch
             }
             items(filteredDuas, key = { it.id }) { dua ->
@@ -758,7 +923,10 @@ fun AdhkarAndDuaSection(
                 val isSaved = bookmarks.any { it.key == bmKey }
                 val title = if (isBn) dua.titleBn else dua.titleEn
                 val speechId = "dua_speak_${dua.id}"
-                val isSpeakingThis = speakingItemId == speechId || (audioState.activeTrackId == dua.id && audioState.isPlaying)
+                val isSpeakingThis = speakingItemId == speechId ||
+                    speakingItemId == "dua_${dua.id}" ||
+                    speakingItemId == dua.id ||
+                    ((audioState.activeTrackId == dua.id || audioState.activeTrackId == speechId) && audioState.isPlaying)
 
                 GlassCard(
                     modifier = Modifier
@@ -859,6 +1027,8 @@ fun AdhkarAndDuaSection(
 private fun PracticeFullDetailView(
     categoryLabel: String,
     title: String,
+    canonicalTitleEn: String = title,
+    canonicalCategoryEn: String = categoryLabel,
     arabicText: String,
     pronunciation: String,
     pronunciationTip: String,
@@ -872,6 +1042,7 @@ private fun PracticeFullDetailView(
     isBookmarked: Boolean,
     onBack: () -> Unit,
     onPlayAudio: () -> Unit,
+    onSpeakArabicDirect: () -> Unit = {},
     onToggleBookmark: () -> Unit,
     onAskRuhZebaAi: () -> Unit = {}
 ) {
@@ -937,7 +1108,9 @@ private fun PracticeFullDetailView(
                 isPlaying = isPlaying,
                 isBuffering = isBuffering,
                 onClick = onPlayAudio,
-                modifier = Modifier.testTag("detail_play_human_audio")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("detail_play_human_audio")
             )
         }
 
@@ -970,29 +1143,76 @@ private fun PracticeFullDetailView(
             )
         }
 
+        val isBnNow = LocalAppLanguage.current == AppLanguage.BANGLA
+        val richContext = remember(canonicalTitleEn, canonicalCategoryEn, explanation, sourceText, isBnNow) {
+            com.example.ruhzena.data.islamic.AuthenticDuaContextEnricher.enrich(
+                titleEn = canonicalTitleEn,
+                categoryEn = canonicalCategoryEn,
+                existingExplanationEn = if (isBnNow) "" else explanation,
+                existingExplanationBn = if (isBnNow) explanation else "",
+                sourceRef = sourceText
+            )
+        }
+
         GlassCard(modifier = Modifier.fillMaxWidth(), accentBorder = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.explanationTitle, style = MaterialTheme.typography.labelLarge, color = palette.accentSoft)
+                Text(
+                    text = if (isBnNow) "প্রামাণ্য নববী প্রেক্ষাপট ও বিস্তারিত ব্যাখ্যা" else "Authentic Prophetic Occasion & Full Context",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accentSoft
+                )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = explanation,
+                text = if (isBnNow) richContext.propheticOccasionBn else richContext.propheticOccasionEn,
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textPrimary,
+                lineHeight = 22.sp,
                 modifier = Modifier.testTag("detail_explanation_text")
             )
             Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (isBnNow) "গভীর আত্মিক তাৎপর্য" else "Deeper Spiritual Meaning",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.gold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (isBnNow) richContext.spiritualMeaningBn else richContext.spiritualMeaningEn,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                lineHeight = 22.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (isBnNow) "সুন্নাহ আদব ও আমলের নিয়ম" else "Sunnah Etiquette & When to Recite",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.accentSoft
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (isBnNow) richContext.sunnahEtiquetteBn else richContext.sunnahEtiquetteEn,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                lineHeight = 22.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            val hasValidUrl = sourceUrl.isNotBlank()
             GoldSourceTag(
-                sourceText = "$sourceText ↗",
-                modifier = Modifier.clickable {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))) }
+                sourceText = if (hasValidUrl) "$sourceText ↗" else sourceText,
+                modifier = if (hasValidUrl) {
+                    Modifier.clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))) }
+                    }
+                } else {
+                    Modifier
                 }
             )
             Spacer(modifier = Modifier.height(10.dp))
             GlassFilterChip(
-                label = if (LocalAppLanguage.current == AppLanguage.BANGLA) "রূহযেনা AI-কে জিজ্ঞাসা করুন" else "Ask RuhZena AI",
+                label = if (isBnNow) "রূহযেনা AI-কে জিজ্ঞাসা করুন" else "Ask RuhZena AI",
                 selected = false,
                 icon = Icons.Default.AutoAwesome,
                 onClick = onAskRuhZebaAi,
@@ -1025,7 +1245,7 @@ private fun HumanReciterPlayButton(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isBuffering) {
-                CircularProgressIndicator(modifier = Modifier.size(15.dp), color = palette.accentSoft, strokeWidth = 2.dp)
+                RuhZenaLoadingRing(size = 16.dp, strokeWidth = 2.dp, color = palette.accentSoft)
             } else {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else if (label.contains("Quran")) Icons.Default.GraphicEq else Icons.AutoMirrored.Filled.VolumeUp,
@@ -1155,7 +1375,7 @@ fun TasbihSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1218,17 +1438,19 @@ fun TasbihSection(
                         )
                     }
                 }
-                FoldedPageDropdown(
-                    options = presetOptions,
-                    selected = selectedPreset,
-                    onSelect = { preset ->
-                        customDhikr = ""
-                        selectedPreset = preset
-                        target = preset.suggestedTarget
-                    },
-                    sectionLabel = if (isBn) "তাসবিহ নির্বাচন করুন" else "Select Dhikr",
-                    triggerTestTag = "tasbih_dropdown_button"
-                )
+                Box(modifier = Modifier.tutorialTarget(TutorialTargetKeys.TASBIH_DHIKR_SELECTOR)) {
+                    FoldedPageDropdown(
+                        options = presetOptions,
+                        selected = selectedPreset,
+                        onSelect = { preset ->
+                            customDhikr = ""
+                            selectedPreset = preset
+                            target = preset.suggestedTarget
+                        },
+                        sectionLabel = if (isBn) "তাসবিহ নির্বাচন করুন" else "Select Dhikr",
+                        triggerTestTag = "tasbih_dropdown_button"
+                    )
+                }
             }
         }
 
@@ -1284,6 +1506,7 @@ fun TasbihSection(
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
+                        modifier = Modifier.tutorialTarget(TutorialTargetKeys.TASBIH_AUDIO_VIRTUES),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1325,7 +1548,9 @@ fun TasbihSection(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Box(
-                        modifier = Modifier.size(226.dp),
+                        modifier = Modifier
+                            .size(226.dp)
+                            .tutorialTarget(TutorialTargetKeys.TASBIH_TAP_BEAD),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1497,23 +1722,28 @@ fun TasbihSection(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(strings.tapToCount, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
 
-                    if (!isGuidedMode) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        SegmentedGlassTabRow(
-                            items = listOf(33, 99, 100).map { t ->
-                                SegmentedTabItem(t, "${strings.targetLabel}: $t")
-                            },
-                            selected = target,
-                            onSelect = { target = it }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tutorialTarget(TutorialTargetKeys.TASBIH_TARGET_RESET)
                     ) {
+                        if (!isGuidedMode) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SegmentedGlassTabRow(
+                                items = listOf(33, 99, 100).map { t ->
+                                    SegmentedTabItem(t, "${strings.targetLabel}: $t")
+                                },
+                                selected = target,
+                                onSelect = { target = it }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         StatusPillBadge(
                             label = "${strings.sessionsCompleted}: ${prefs.tasbihSessionsCompleted} • Total: ${prefs.tasbihTotalCount}",
                             accentColor = palette.gold
@@ -1542,6 +1772,7 @@ fun TasbihSection(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = strings.resetCounter, tint = palette.textPrimary)
                             }
+                        }
                         }
                     }
                 }
@@ -1612,11 +1843,12 @@ private fun TasbihVirtueDialog(
     val palette = LocalRuhZenaPalette.current
     val context = LocalContext.current
 
-    Dialog(onDismissRequest = onDismiss) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss, centerContent = true) {
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(16.dp)
                 .testTag("tasbih_virtue_popup"),
             shape = RoundedCornerShape(24.dp),
             color = palette.surfaceBg,
@@ -1710,6 +1942,7 @@ private fun TasbihVirtueDialog(
 @Composable
 fun DailyLessonsSection(
     speakingItemId: String? = null,
+    onSpeakArabic: (itemId: String, arabicText: String, fallbackSpeech: String) -> Unit = { _, _, _ -> },
     onSpeakLocalized: (itemId: String, text: String) -> Unit = { _, _ -> },
     onAskRuhZebaAi: (String, String) -> Unit = { _, _ -> }
 ) {
@@ -1784,60 +2017,30 @@ fun DailyLessonsSection(
         modifier = Modifier
             .fillMaxSize()
             .testTag("daily_hikmah_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 64.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Featured Hourly Wisdom Hero Card
         item(key = "hourly_featured_hikmah") {
             val heroSpeechId = "hikmah_hero_${currentHourlyGem.id}"
             val heroPlaying = speakingItemId == heroSpeechId
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                elevated = true,
-                accentBorder = true,
-                contentPadding = PaddingValues(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusPillBadge(
-                        label = if (isBn) "এই ঘণ্টার হিকমাহ • ${currentHourlyGem.category}" else "This Hour's Hikmah • ${currentHourlyGem.category}",
-                        accentColor = palette.gold,
-                        icon = Icons.Default.AutoAwesome
-                    )
-                    IconButton(
-                        onClick = {
-                            val spoken = if (isBn) "${currentHourlyGem.titleBn}. ${currentHourlyGem.bodyBn}"
-                            else "${currentHourlyGem.titleEn}. ${currentHourlyGem.bodyEn}"
-                            onSpeakLocalized(heroSpeechId, spoken)
-                        },
-                        modifier = Modifier.testTag("hikmah_hero_listen")
-                    ) {
-                        Icon(
-                            imageVector = if (heroPlaying) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Listen",
-                            tint = if (heroPlaying) palette.gold else palette.accentSoft
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isBn) currentHourlyGem.titleBn else currentHourlyGem.titleEn,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isBn) currentHourlyGem.bodyBn else currentHourlyGem.bodyEn,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                GoldSourceTag(sourceText = currentHourlyGem.sourceRef)
-            }
+            com.example.ruhzena.ui.components.HikmahQuoteShowcaseCard(
+                itemKey = currentHourlyGem.id,
+                themeBadge = if (isBn) "এই ঘণ্টার হিকমাহ • ${currentHourlyGem.category}" else "This Hour's Hikmah • ${currentHourlyGem.category}",
+                indexBadge = "#${currentHourlyGem.id}",
+                quoteText = if (isBn) currentHourlyGem.titleBn else currentHourlyGem.titleEn,
+                reflectionTitle = if (isBn) "হিকমাহ ও আমল" else "Reflection & Guidance",
+                reflectionBody = if (isBn) currentHourlyGem.bodyBn else currentHourlyGem.bodyEn,
+                sourceLabel = currentHourlyGem.sourceRef,
+                isBn = isBn,
+                isSpeaking = heroPlaying,
+                onListenClick = {
+                    val spoken = if (isBn) "${currentHourlyGem.titleBn}. ${currentHourlyGem.bodyBn}"
+                    else "${currentHourlyGem.titleEn}. ${currentHourlyGem.bodyEn}"
+                    onSpeakLocalized(heroSpeechId, spoken)
+                },
+                modifier = Modifier.testTag("hikmah_hero_listen")
+            )
         }
 
         // Folded-Page Filter Dropdown & Search
@@ -1925,6 +2128,26 @@ fun DailyLessonsSection(
                     textAlign = TextAlign.End,
                     modifier = Modifier.fillMaxWidth()
                 )
+                val lessonArabicSpeechId = "lesson_ar_${lesson.id}"
+                val isSpeakingArabic = speakingItemId == lessonArabicSpeechId
+                Spacer(modifier = Modifier.height(6.dp))
+                GlassFilterChip(
+                    label = if (isSpeakingArabic) {
+                        if (isBn) "থামান" else "Stop"
+                    } else {
+                        if (isBn) "আরবি শুনুন" else "Listen Arabic"
+                    },
+                    selected = isSpeakingArabic,
+                    icon = if (isSpeakingArabic) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                    onClick = {
+                        onSpeakArabic(
+                            lessonArabicSpeechId,
+                            lesson.arabicText,
+                            if (isBn) lesson.transliterationBn else lesson.transliterationEn
+                        )
+                    },
+                    modifier = Modifier.testTag("lesson_listen_arabic_${lesson.id}")
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isBn) lesson.transliterationBn else lesson.transliterationEn,
@@ -2006,7 +2229,17 @@ fun DailyLessonsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GoldSourceTag(sourceText = gem.sourceRef)
+                    val gemHasUrl = gem.sourceUrl.isNotBlank()
+                    GoldSourceTag(
+                        sourceText = if (gemHasUrl) "${gem.sourceRef} ↗" else gem.sourceRef,
+                        modifier = if (gemHasUrl) {
+                            Modifier.clickable {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(gem.sourceUrl))) }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     GlassFilterChip(
                         label = if (isBn) "AI-কে প্রশ্ন" else "Ask AI",
                         selected = false,

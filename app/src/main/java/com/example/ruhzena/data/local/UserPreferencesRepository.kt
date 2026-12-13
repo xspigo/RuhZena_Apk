@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.compose.runtime.Immutable
 import com.example.ruhzena.core.i18n.AppLanguage
 import com.example.ruhzena.data.islamic.CountryPreset
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,13 @@ private val Context.ruhZenaDataStore: DataStore<Preferences> by preferencesDataS
     name = "ruhzena_prefs"
 )
 
+data class CloudProfileRestoreOutcome(
+    val onboardingCompleted: Boolean,
+    val tutorialCompleted: Boolean,
+    val completedTutorialPagesCsv: String
+)
+
+@Immutable
 @Serializable
 data class UserPreferences(
     val language: AppLanguage = AppLanguage.ENGLISH,
@@ -84,10 +92,57 @@ data class UserPreferences(
     val quranSleepTimerMinutes: Int = 0,
     val completedLearningStepsCsv: String = "",
     val learningAllAccess: Boolean = false,
-    val mutedUntilEpochMs: Long = 0L
+    val mutedUntilEpochMs: Long = 0L,
+    val quickJumpSlotsCsv: String = "CONTINUE_QURAN,PRAYER_QIBLA,DAILY_DUAS,TASBIH_3D,URGE_RESET,QUICK_WATER",
+    val tutorialCompleted: Boolean = false,
+    val completedTutorialPagesCsv: String = "",
+    val adhanMuezzinId: String = "MAKKAH",
+    val speechVoiceStyle: String = "WARM_HUMAN",
+    val aiResponseLanguage: String = "AUTO",
+    val educationDailyGoalMinutes: Int = 15,
+    val educationPassingThreshold: Int = 80,
+    val educationTextScale: Float = 1.0f,
+    val educationReminderHour: Int = 20,
+    val educationReminderMinute: Int = 0,
+    val educationLastLessonId: String = "",
+    val lastActiveAiSessionId: String = "",
+    val kokoroVoiceId: String = "AUTO",
+    val aiAutoReadReplies: Boolean = false,
+    val ttsSpeechSpeed: Float = 1.0f,
+    val ttsEngineMode: String = "ONLINE_NEURAL", // "ONLINE_NEURAL" or "OFFLINE_NATIVE"
+    val onlineTtsVoiceId: String = "AUTO"
 )
 
 class UserPreferencesRepository(private val context: Context) {
+    private val fastBootPrefs by lazy {
+        context.applicationContext.getSharedPreferences("ruhzena_fast_boot", Context.MODE_PRIVATE)
+    }
+
+    fun initialFastBootPreferences(): UserPreferences = UserPreferences(
+        language = AppLanguage.fromCode(fastBootPrefs.getString("language", null)),
+        themeMode = fastBootPrefs.getString("theme_mode", "DARK_GLASS") ?: "DARK_GLASS",
+        onboardingCompleted = fastBootPrefs.getBoolean("onboarding_done", false),
+        tutorialCompleted = fastBootPrefs.getBoolean("tutorial_completed", false),
+        completedTutorialPagesCsv = fastBootPrefs.getString("completed_tutorial_pages_csv", "") ?: "",
+        userName = fastBootPrefs.getString("user_name", "") ?: "",
+        lastActiveAiSessionId = fastBootPrefs.getString("last_active_ai_session_id", "") ?: "",
+        kokoroVoiceId = fastBootPrefs.getString("kokoro_voice_id", "AUTO") ?: "AUTO",
+        ttsEngineMode = normalizeTtsEngineMode(fastBootPrefs.getString("tts_engine_mode", "ONLINE_NEURAL")),
+        onlineTtsVoiceId = fastBootPrefs.getString("online_tts_voice_id", "AUTO") ?: "AUTO"
+    )
+
+    fun getLastRestoredCloudUid(): String =
+        fastBootPrefs.getString("last_restored_cloud_uid", "") ?: ""
+
+    fun markCloudProfileRestoredForUid(uid: String) {
+        if (uid.isBlank()) return
+        fastBootPrefs.edit().putString("last_restored_cloud_uid", uid).apply()
+    }
+
+    fun clearLastRestoredCloudUid() {
+        fastBootPrefs.edit().remove("last_restored_cloud_uid").apply()
+    }
+
     private object Keys {
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -151,6 +206,24 @@ class UserPreferencesRepository(private val context: Context) {
         val COMPLETED_LEARNING_STEPS_CSV = stringPreferencesKey("completed_learning_steps_csv")
         val LEARNING_ALL_ACCESS = booleanPreferencesKey("learning_all_access")
         val MUTED_UNTIL_EPOCH_MS = longPreferencesKey("muted_until_epoch_ms")
+        val QUICK_JUMP_SLOTS_CSV = stringPreferencesKey("quick_jump_slots_csv")
+        val TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
+        val COMPLETED_TUTORIAL_PAGES_CSV = stringPreferencesKey("completed_tutorial_pages_csv")
+        val ADHAN_MUEZZIN_ID = stringPreferencesKey("adhan_muezzin_id")
+        val SPEECH_VOICE_STYLE = stringPreferencesKey("speech_voice_style")
+        val AI_RESPONSE_LANGUAGE = stringPreferencesKey("ai_response_language")
+        val EDU_DAILY_GOAL_MIN = intPreferencesKey("edu_daily_goal_min")
+        val EDU_PASS_THRESHOLD = intPreferencesKey("edu_pass_threshold")
+        val EDU_TEXT_SCALE = floatPreferencesKey("edu_text_scale")
+        val EDU_REMINDER_HOUR = intPreferencesKey("edu_reminder_hour")
+        val EDU_REMINDER_MINUTE = intPreferencesKey("edu_reminder_minute")
+        val EDU_LAST_LESSON_ID = stringPreferencesKey("edu_last_lesson_id")
+        val LAST_ACTIVE_AI_SESSION_ID = stringPreferencesKey("last_active_ai_session_id")
+        val KOKORO_VOICE_ID = stringPreferencesKey("kokoro_voice_id")
+        val AI_AUTO_READ_REPLIES = booleanPreferencesKey("ai_auto_read_replies")
+        val TTS_SPEECH_SPEED = floatPreferencesKey("tts_speech_speed")
+        val TTS_ENGINE_MODE = stringPreferencesKey("tts_engine_mode")
+        val ONLINE_TTS_VOICE_ID = stringPreferencesKey("online_tts_voice_id")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.ruhZenaDataStore.data.map { prefs ->
@@ -216,15 +289,36 @@ class UserPreferencesRepository(private val context: Context) {
             quranSleepTimerMinutes = prefs[Keys.QURAN_SLEEP_TIMER] ?: 0,
             completedLearningStepsCsv = prefs[Keys.COMPLETED_LEARNING_STEPS_CSV] ?: "",
             learningAllAccess = prefs[Keys.LEARNING_ALL_ACCESS] ?: false,
-            mutedUntilEpochMs = prefs[Keys.MUTED_UNTIL_EPOCH_MS] ?: 0L
+            mutedUntilEpochMs = prefs[Keys.MUTED_UNTIL_EPOCH_MS] ?: 0L,
+            quickJumpSlotsCsv = prefs[Keys.QUICK_JUMP_SLOTS_CSV]
+                ?: "CONTINUE_QURAN,PRAYER_QIBLA,DAILY_DUAS,TASBIH_3D,URGE_RESET,QUICK_WATER",
+            tutorialCompleted = prefs[Keys.TUTORIAL_COMPLETED] ?: false,
+            completedTutorialPagesCsv = prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV] ?: "",
+            adhanMuezzinId = prefs[Keys.ADHAN_MUEZZIN_ID] ?: "MAKKAH",
+            speechVoiceStyle = prefs[Keys.SPEECH_VOICE_STYLE] ?: "WARM_HUMAN",
+            aiResponseLanguage = prefs[Keys.AI_RESPONSE_LANGUAGE] ?: "AUTO",
+            educationDailyGoalMinutes = prefs[Keys.EDU_DAILY_GOAL_MIN] ?: 15,
+            educationPassingThreshold = prefs[Keys.EDU_PASS_THRESHOLD] ?: 80,
+            educationTextScale = prefs[Keys.EDU_TEXT_SCALE] ?: 1.0f,
+            educationReminderHour = prefs[Keys.EDU_REMINDER_HOUR] ?: 20,
+            educationReminderMinute = prefs[Keys.EDU_REMINDER_MINUTE] ?: 0,
+            educationLastLessonId = prefs[Keys.EDU_LAST_LESSON_ID] ?: "",
+            lastActiveAiSessionId = prefs[Keys.LAST_ACTIVE_AI_SESSION_ID] ?: "",
+            kokoroVoiceId = prefs[Keys.KOKORO_VOICE_ID] ?: "AUTO",
+            aiAutoReadReplies = prefs[Keys.AI_AUTO_READ_REPLIES] ?: false,
+            ttsSpeechSpeed = (prefs[Keys.TTS_SPEECH_SPEED] ?: 1.0f).coerceIn(0.75f, 1.35f),
+            ttsEngineMode = normalizeTtsEngineMode(prefs[Keys.TTS_ENGINE_MODE]),
+            onlineTtsVoiceId = prefs[Keys.ONLINE_TTS_VOICE_ID] ?: "AUTO"
         )
     }
 
     suspend fun setLanguage(language: AppLanguage) {
+        fastBootPrefs.edit().putString("language", language.code).apply()
         context.ruhZenaDataStore.edit { it[Keys.LANGUAGE] = language.code }
     }
 
     suspend fun setThemeMode(themeMode: String) {
+        fastBootPrefs.edit().putString("theme_mode", themeMode).apply()
         context.ruhZenaDataStore.edit { it[Keys.THEME_MODE] = themeMode }
     }
 
@@ -284,6 +378,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun completeOnboarding() {
+        fastBootPrefs.edit().putBoolean("onboarding_done", true).apply()
         context.ruhZenaDataStore.edit { it[Keys.ONBOARDING_DONE] = true }
     }
 
@@ -299,6 +394,10 @@ class UserPreferencesRepository(private val context: Context) {
         limitation: String
     ) {
         val recommendedWater = (weightKg.coerceIn(25, 220) * 35).coerceIn(1400, 4500)
+        fastBootPrefs.edit()
+            .putBoolean("onboarding_done", true)
+            .putString("user_name", name.trim())
+            .apply()
         context.ruhZenaDataStore.edit {
             it[Keys.USER_NAME] = name.trim()
             it[Keys.AGE_YEARS] = ageYears.coerceIn(8, 100)
@@ -372,6 +471,18 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EQUIPMENT] = equipment
             it[Keys.LIMITATION] = limitation
         }
+    }
+
+    suspend fun setUserName(name: String) {
+        val clean = name.trim().take(80)
+        if (clean.isNotBlank()) {
+            fastBootPrefs.edit().putString("user_name", clean).apply()
+            context.ruhZenaDataStore.edit { it[Keys.USER_NAME] = clean }
+        }
+    }
+
+    suspend fun setTasbihTotalCount(totalCount: Int) {
+        context.ruhZenaDataStore.edit { it[Keys.TASBIH_TOTAL] = totalCount.coerceAtLeast(0) }
     }
 
     suspend fun updateReminderSettings(
@@ -462,10 +573,192 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.COMPLETED_LEARNING_STEPS_CSV] = restored.completedLearningStepsCsv
             prefs[Keys.LEARNING_ALL_ACCESS] = restored.learningAllAccess
             prefs[Keys.MUTED_UNTIL_EPOCH_MS] = restored.mutedUntilEpochMs
+            prefs[Keys.AI_RESPONSE_LANGUAGE] = restored.aiResponseLanguage
+            prefs[Keys.KOKORO_VOICE_ID] = restored.kokoroVoiceId.ifBlank { "AUTO" }
+            prefs[Keys.TTS_ENGINE_MODE] = normalizeTtsEngineMode(restored.ttsEngineMode)
+            prefs[Keys.ONLINE_TTS_VOICE_ID] = restored.onlineTtsVoiceId.ifBlank { "AUTO" }
+            prefs[Keys.TUTORIAL_COMPLETED] = restored.tutorialCompleted
+            prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV] = restored.completedTutorialPagesCsv
+        }
+        fastBootPrefs.edit()
+            .putBoolean("onboarding_done", restored.onboardingCompleted)
+            .putBoolean("tutorial_completed", restored.tutorialCompleted)
+            .putString("completed_tutorial_pages_csv", restored.completedTutorialPagesCsv)
+            .putString("theme_mode", restored.themeMode)
+            .putString("language", restored.language.code)
+            .putString("user_name", restored.userName)
+            .apply()
+    }
+
+    /**
+     * Resets local onboarding completion on explicit Sign Out so choosing "Continue without sign in"
+     * enters Phase 2 to collect guest details, while signing back in with Google restores the user's
+     * saved cloud profile & onboarding state automatically.
+     */
+    suspend fun resetOnboardingForSignOut() {
+        fastBootPrefs.edit()
+            .putBoolean("onboarding_done", false)
+            .remove("last_restored_cloud_uid")
+            .apply()
+        context.ruhZenaDataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_DONE] = false
         }
     }
 
+    /**
+     * Atomically restores a returning Google-authenticated user's cloud profile, biometrics,
+     * location/prayer settings, and GRANULAR per-section tutorial completion states.
+     * - If the user already completed onboarding in the cloud, skips onboarding immediately.
+     * - Merges per-section completedTutorialPagesCsv as a set union so completed sections stay
+     *   skipped while ANY section tutorial not yet completed will still show when visited!
+     */
+    suspend fun applyCloudProfileRestore(
+        remote: com.example.ruhzena.data.cloud.CloudUserProfile,
+        shouldMarkOnboardingDone: Boolean
+    ): CloudProfileRestoreOutcome {
+        var mergedOnboarding = shouldMarkOnboardingDone || remote.onboardingCompleted
+        var mergedTutorialDone = remote.tutorialCompleted
+        var mergedTutorialCsv = ""
+        var resolvedName = remote.displayName.trim().take(80)
+        var resolvedTheme = remote.themeMode.trim()
+        var resolvedLangCode = AppLanguage.fromCode(remote.language).code
+
+        context.ruhZenaDataStore.edit { prefs ->
+            val localOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false
+            val isFreshLocalDevice = !localOnboarding
+            mergedOnboarding = localOnboarding || shouldMarkOnboardingDone || remote.onboardingCompleted
+            if (mergedOnboarding) {
+                prefs[Keys.ONBOARDING_DONE] = true
+            }
+
+            // Restore name & gender (prefer remote on fresh install or when local is blank)
+            val localName = prefs[Keys.USER_NAME].orEmpty()
+            if (remote.displayName.isNotBlank() && (isFreshLocalDevice || localName.isBlank())) {
+                prefs[Keys.USER_NAME] = remote.displayName.trim().take(80)
+                resolvedName = remote.displayName.trim().take(80)
+            } else {
+                resolvedName = localName
+            }
+
+            val localGender = prefs[Keys.CHARACTER_GENDER].orEmpty()
+            if (remote.characterGender.isNotBlank() && (isFreshLocalDevice || localGender.isBlank())) {
+                prefs[Keys.CHARACTER_GENDER] = remote.characterGender
+            }
+
+            // Restore language & theme on fresh device
+            if (isFreshLocalDevice) {
+                if (remote.language.isNotBlank()) {
+                    val lang = AppLanguage.entries.firstOrNull {
+                        it.name.equals(remote.language, ignoreCase = true) ||
+                            it.code.equals(remote.language, ignoreCase = true)
+                    } ?: AppLanguage.ENGLISH
+                    prefs[Keys.LANGUAGE] = lang.code
+                    resolvedLangCode = lang.code
+                }
+                if (remote.themeMode.isNotBlank()) {
+                    prefs[Keys.THEME_MODE] = remote.themeMode
+                    resolvedTheme = remote.themeMode
+                }
+            } else {
+                resolvedTheme = prefs[Keys.THEME_MODE] ?: "DARK_GLASS"
+                resolvedLangCode = prefs[Keys.LANGUAGE] ?: AppLanguage.ENGLISH.code
+            }
+
+            // Restore biometric & fitness info
+            if (remote.ageYears in 8..100 && (isFreshLocalDevice || prefs[Keys.AGE_YEARS] == null)) {
+                prefs[Keys.AGE_YEARS] = remote.ageYears
+            }
+            if (remote.weightKg in 25..250 && (isFreshLocalDevice || prefs[Keys.WEIGHT_KG] == null)) {
+                prefs[Keys.WEIGHT_KG] = remote.weightKg
+            }
+            if (remote.heightCm in 100..230 && (isFreshLocalDevice || prefs[Keys.HEIGHT_CM] == null)) {
+                prefs[Keys.HEIGHT_CM] = remote.heightCm
+            }
+            if (remote.fitnessLevel.isNotBlank() && (isFreshLocalDevice || prefs[Keys.FITNESS_LEVEL].isNullOrBlank())) {
+                prefs[Keys.FITNESS_LEVEL] = remote.fitnessLevel
+            }
+            if (remote.fitnessGoal.isNotBlank() && (isFreshLocalDevice || prefs[Keys.FITNESS_GOAL].isNullOrBlank())) {
+                prefs[Keys.FITNESS_GOAL] = remote.fitnessGoal
+            }
+            if (remote.availableEquipment.isNotBlank() && (isFreshLocalDevice || prefs[Keys.EQUIPMENT].isNullOrBlank())) {
+                prefs[Keys.EQUIPMENT] = remote.availableEquipment
+            }
+            if (remote.fitnessLimitation.isNotBlank() && (isFreshLocalDevice || prefs[Keys.LIMITATION].isNullOrBlank())) {
+                prefs[Keys.LIMITATION] = remote.fitnessLimitation
+            }
+
+            // Restore country, location & prayer calculation settings on fresh device
+            if (isFreshLocalDevice) {
+                if (remote.countryCode.isNotBlank()) prefs[Keys.COUNTRY_CODE] = remote.countryCode
+                if (remote.countryName.isNotBlank()) prefs[Keys.COUNTRY_NAME] = remote.countryName
+                if (remote.locationName.isNotBlank()) prefs[Keys.LOCATION_NAME] = remote.locationName
+                if (remote.latitude != 0.0 || remote.longitude != 0.0) {
+                    prefs[Keys.LATITUDE] = remote.latitude.coerceIn(-90.0, 90.0)
+                    prefs[Keys.LONGITUDE] = remote.longitude.coerceIn(-180.0, 180.0)
+                }
+                if (remote.locationTimeZoneId.isNotBlank()) prefs[Keys.LOCATION_TZ] = remote.locationTimeZoneId
+                if (remote.prayerCalcMethod.isNotBlank()) prefs[Keys.CALC_METHOD] = remote.prayerCalcMethod
+                if (remote.asrJuristicMethod.isNotBlank()) prefs[Keys.ASR_METHOD] = remote.asrJuristicMethod
+            }
+
+            // Restore hydration, Quran reading progress & Tasbih
+            val localHydration = prefs[Keys.HYDRATION_GOAL] ?: 2500
+            if (remote.hydrationGoalMl in 500..10000 && (isFreshLocalDevice || localHydration == 2500)) {
+                prefs[Keys.HYDRATION_GOAL] = remote.hydrationGoalMl
+            }
+            val localTasbih = prefs[Keys.TASBIH_TOTAL] ?: 0
+            if (remote.tasbihTotalCount > localTasbih) {
+                prefs[Keys.TASBIH_TOTAL] = remote.tasbihTotalCount
+            }
+            val localSurah = prefs[Keys.LAST_SURAH] ?: 1
+            val localAyah = prefs[Keys.LAST_AYAH] ?: 1
+            if (localSurah == 1 && localAyah == 1 && (remote.lastReadSurah > 1 || remote.lastReadAyah > 1)) {
+                prefs[Keys.LAST_SURAH] = remote.lastReadSurah.coerceIn(1, 114)
+                prefs[Keys.LAST_AYAH] = remote.lastReadAyah.coerceIn(1, 286)
+            }
+
+            // Granular per-section tutorial completion merge (set union of local + cloud completed pages)
+            val localPages = prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV].orEmpty()
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            val remotePages = remote.completedTutorialPagesCsv
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            localPages.addAll(remotePages)
+            if (remote.tutorialCompleted || (prefs[Keys.TUTORIAL_COMPLETED] == true)) {
+                localPages.add("HOME")
+            }
+            mergedTutorialCsv = localPages.sorted().joinToString(",")
+            mergedTutorialDone = (prefs[Keys.TUTORIAL_COMPLETED] == true) ||
+                remote.tutorialCompleted ||
+                localPages.contains("HOME")
+            prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV] = mergedTutorialCsv
+            prefs[Keys.TUTORIAL_COMPLETED] = mergedTutorialDone
+        }
+
+        fastBootPrefs.edit()
+            .putBoolean("onboarding_done", mergedOnboarding)
+            .putBoolean("tutorial_completed", mergedTutorialDone)
+            .putString("completed_tutorial_pages_csv", mergedTutorialCsv)
+            .apply {
+                if (resolvedName.isNotBlank()) putString("user_name", resolvedName)
+                if (resolvedTheme.isNotBlank()) putString("theme_mode", resolvedTheme)
+                if (resolvedLangCode.isNotBlank()) putString("language", resolvedLangCode)
+            }
+            .apply()
+
+        return CloudProfileRestoreOutcome(
+            onboardingCompleted = mergedOnboarding,
+            tutorialCompleted = mergedTutorialDone,
+            completedTutorialPagesCsv = mergedTutorialCsv
+        )
+    }
+
     suspend fun clearAllPreferences() {
+        fastBootPrefs.edit().clear().apply()
         context.ruhZenaDataStore.edit { it.clear() }
     }
 
@@ -581,5 +874,125 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setMutedUntil(epochMs: Long) {
         context.ruhZenaDataStore.edit { it[Keys.MUTED_UNTIL_EPOCH_MS] = epochMs.coerceAtLeast(0L) }
+    }
+
+    suspend fun setQuickJumpSlotsCsv(csv: String) {
+        context.ruhZenaDataStore.edit { it[Keys.QUICK_JUMP_SLOTS_CSV] = csv }
+    }
+
+    suspend fun setTutorialCompleted(completed: Boolean) {
+        fastBootPrefs.edit().putBoolean("tutorial_completed", completed).apply()
+        context.ruhZenaDataStore.edit { it[Keys.TUTORIAL_COMPLETED] = completed }
+    }
+
+    suspend fun markTutorialPageCompleted(pageId: String) {
+        if (pageId.isBlank()) return
+        context.ruhZenaDataStore.edit { prefs ->
+            val current = prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV].orEmpty()
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            current.add(pageId)
+            val updated = current.sorted().joinToString(",")
+            prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV] = updated
+            if (pageId == "HOME") {
+                prefs[Keys.TUTORIAL_COMPLETED] = true
+                fastBootPrefs.edit()
+                    .putBoolean("tutorial_completed", true)
+                    .putString("completed_tutorial_pages_csv", updated)
+                    .apply()
+            } else {
+                fastBootPrefs.edit()
+                    .putString("completed_tutorial_pages_csv", updated)
+                    .apply()
+            }
+        }
+    }
+
+    suspend fun resetAllTutorials() {
+        fastBootPrefs.edit()
+            .putBoolean("tutorial_completed", false)
+            .putString("completed_tutorial_pages_csv", "")
+            .apply()
+        context.ruhZenaDataStore.edit { prefs ->
+            prefs[Keys.TUTORIAL_COMPLETED] = false
+            prefs[Keys.COMPLETED_TUTORIAL_PAGES_CSV] = ""
+        }
+    }
+
+    suspend fun setAdhanMuezzinId(muezzinId: String) {
+        context.ruhZenaDataStore.edit { it[Keys.ADHAN_MUEZZIN_ID] = muezzinId }
+    }
+
+    suspend fun setSpeechVoiceStyle(style: String) {
+        context.ruhZenaDataStore.edit { it[Keys.SPEECH_VOICE_STYLE] = style }
+    }
+
+    suspend fun setAiResponseLanguage(languageCode: String) {
+        context.ruhZenaDataStore.edit {
+            it[Keys.AI_RESPONSE_LANGUAGE] = languageCode.trim().ifBlank { "AUTO" }
+        }
+    }
+
+    suspend fun setEducationDailyGoalMinutes(minutes: Int) {
+        context.ruhZenaDataStore.edit { it[Keys.EDU_DAILY_GOAL_MIN] = minutes.coerceIn(5, 120) }
+    }
+
+    suspend fun setEducationPassingThreshold(percent: Int) {
+        context.ruhZenaDataStore.edit { it[Keys.EDU_PASS_THRESHOLD] = percent.coerceIn(60, 100) }
+    }
+
+    suspend fun setEducationTextScale(scale: Float) {
+        context.ruhZenaDataStore.edit { it[Keys.EDU_TEXT_SCALE] = scale.coerceIn(0.85f, 1.40f) }
+    }
+
+    suspend fun setEducationReminderSchedule(hour: Int, minute: Int) {
+        context.ruhZenaDataStore.edit {
+            it[Keys.EDU_REMINDER_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.EDU_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setEducationLastLessonId(lessonId: String) {
+        context.ruhZenaDataStore.edit { it[Keys.EDU_LAST_LESSON_ID] = lessonId }
+    }
+
+    suspend fun setLastActiveAiSessionId(sessionId: String) {
+        val clean = sessionId.trim()
+        if (clean.isBlank()) return
+        fastBootPrefs.edit().putString("last_active_ai_session_id", clean).apply()
+        context.ruhZenaDataStore.edit { it[Keys.LAST_ACTIVE_AI_SESSION_ID] = clean }
+    }
+
+    suspend fun setKokoroVoiceId(voiceId: String) {
+        val clean = voiceId.trim().ifBlank { "AUTO" }
+        fastBootPrefs.edit().putString("kokoro_voice_id", clean).apply()
+        context.ruhZenaDataStore.edit { it[Keys.KOKORO_VOICE_ID] = clean }
+    }
+
+    suspend fun setAiAutoReadReplies(enabled: Boolean) {
+        context.ruhZenaDataStore.edit { it[Keys.AI_AUTO_READ_REPLIES] = enabled }
+    }
+
+    suspend fun setTtsSpeechSpeed(speed: Float) {
+        context.ruhZenaDataStore.edit { it[Keys.TTS_SPEECH_SPEED] = speed.coerceIn(0.75f, 1.35f) }
+    }
+
+    suspend fun setTtsEngineMode(mode: String) {
+        val clean = normalizeTtsEngineMode(mode)
+        fastBootPrefs.edit().putString("tts_engine_mode", clean).apply()
+        context.ruhZenaDataStore.edit { it[Keys.TTS_ENGINE_MODE] = clean }
+    }
+
+    suspend fun setOnlineTtsVoiceId(voiceId: String) {
+        val clean = voiceId.trim().ifBlank { "AUTO" }
+        fastBootPrefs.edit().putString("online_tts_voice_id", clean).apply()
+        context.ruhZenaDataStore.edit { it[Keys.ONLINE_TTS_VOICE_ID] = clean }
+    }
+
+    private fun normalizeTtsEngineMode(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        "OFFLINE_NATIVE", "NATIVE_OFFLINE" -> "OFFLINE_NATIVE"
+        else -> "ONLINE_NEURAL"
     }
 }

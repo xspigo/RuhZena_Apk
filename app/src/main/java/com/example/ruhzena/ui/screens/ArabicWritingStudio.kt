@@ -57,20 +57,27 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Rect as AndroidRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.ruhzena.core.ui.EmeraldActionButton
 import com.example.ruhzena.core.ui.GlassCard
 import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.StatusPillBadge
 import com.example.ruhzena.data.islamic.IslamicAcademyCatalog
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.LocalRuhZenaPalette
 
@@ -113,7 +120,7 @@ fun ArabicWritingStudioTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("arabic_writing_studio_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Mastery Progress Header
@@ -164,7 +171,10 @@ fun ArabicWritingStudioTab(
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp),
-                modifier = Modifier.fillMaxWidth().testTag("arabic_28_letters_row")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.ARABIC_LETTER_STRIP)
+                    .testTag("arabic_28_letters_row")
             ) {
                 itemsIndexed(letters, key = { _, l -> l.key }) { idx, item ->
                     val selected = idx == selectedIdx
@@ -295,15 +305,25 @@ fun ArabicWritingStudioTab(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Drawing Canvas Surface — single tap stamps a calligraphic dot (nuqta), swipe draws strokes
-                val textMeasurer = rememberTextMeasurer()
-                val guideStyle = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = ArabicFontFamily,
-                    fontSize = 138.sp,
-                    lineHeight = 148.sp,
-                    textDirection = TextDirection.Rtl
-                )
-                val measuredGuide = remember(activeLetter.isolated, guideStyle) {
-                    textMeasurer.measure(text = activeLetter.isolated, style = guideStyle)
+                val context = LocalContext.current
+                val density = LocalDensity.current
+                val amiriTypeface = remember(context) {
+                    runCatching { ResourcesCompat.getFont(context, R.font.amiri) }.getOrNull()
+                }
+                val guideColorArgb = palette.textMuted.copy(alpha = if (palette.isLight) 0.22f else 0.26f).toArgb()
+                val guideTextSizePx = with(density) { 126.sp.toPx() }
+                val guidePaint = remember(amiriTypeface, guideColorArgb, guideTextSizePx) {
+                    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                        color = guideColorArgb
+                        textSize = guideTextSizePx
+                        textAlign = AndroidPaint.Align.LEFT
+                        if (amiriTypeface != null) typeface = amiriTypeface
+                    }
+                }
+                val guideInkBounds = remember(activeLetter.isolated, guidePaint) {
+                    AndroidRect().also { rect ->
+                        guidePaint.getTextBounds(activeLetter.isolated, 0, activeLetter.isolated.length, rect)
+                    }
                 }
 
                 Box(
@@ -320,6 +340,7 @@ fun ArabicWritingStudioTab(
                             )
                         )
                         .border(1.1.dp, palette.borderAccent.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                        .tutorialTarget(TutorialTargetKeys.ARABIC_WRITING_CANVAS)
                         .testTag("arabic_drawing_canvas"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -362,23 +383,31 @@ fun ArabicWritingStudioTab(
                                 }
                             }
                     ) {
-                        // Subtle corner studio framing markers (zero dashed line obstructing strokes)
-                        val guideTint = palette.gold.copy(alpha = 0.18f)
+                        // Subtle symmetrical 4-corner studio framing markers
+                        val guideTint = palette.gold.copy(alpha = 0.20f)
                         val mLen = 14f
                         val pad = 12f
                         drawLine(guideTint, Offset(pad, pad), Offset(pad + mLen, pad), strokeWidth = 2f, cap = StrokeCap.Round)
                         drawLine(guideTint, Offset(pad, pad), Offset(pad, pad + mLen), strokeWidth = 2f, cap = StrokeCap.Round)
                         drawLine(guideTint, Offset(size.width - pad, pad), Offset(size.width - pad - mLen, pad), strokeWidth = 2f, cap = StrokeCap.Round)
                         drawLine(guideTint, Offset(size.width - pad, pad), Offset(size.width - pad, pad + mLen), strokeWidth = 2f, cap = StrokeCap.Round)
+                        drawLine(guideTint, Offset(pad, size.height - pad), Offset(pad + mLen, size.height - pad), strokeWidth = 2f, cap = StrokeCap.Round)
+                        drawLine(guideTint, Offset(pad, size.height - pad), Offset(pad, size.height - pad - mLen), strokeWidth = 2f, cap = StrokeCap.Round)
+                        drawLine(guideTint, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - mLen, size.height - pad), strokeWidth = 2f, cap = StrokeCap.Round)
+                        drawLine(guideTint, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - mLen), strokeWidth = 2f, cap = StrokeCap.Round)
 
-                        // Dead-center trace guide glyph measured cleanly to exact pixel bounds
+                        // True visual dead-center trace glyph using exact native ink bounds
+                        // (eliminates Arabic font ascent/padding droop so every letter sits strictly centered)
                         if (showTraceGuide) {
-                            val gx = (size.width - measuredGuide.size.width) * 0.5f
-                            val gy = (size.height - measuredGuide.size.height) * 0.48f
-                            drawText(
-                                textLayoutResult = measuredGuide,
-                                color = palette.textMuted.copy(alpha = if (palette.isLight) 0.20f else 0.24f),
-                                topLeft = Offset(gx, gy)
+                            val targetCenterX = size.width * 0.5f
+                            val targetCenterY = (size.height - 22.dp.toPx()) * 0.5f
+                            val drawX = targetCenterX - guideInkBounds.exactCenterX()
+                            val drawY = targetCenterY - guideInkBounds.exactCenterY()
+                            drawContext.canvas.nativeCanvas.drawText(
+                                activeLetter.isolated,
+                                drawX,
+                                drawY,
+                                guidePaint
                             )
                         }
 
@@ -550,7 +579,10 @@ fun ArabicWritingStudioTab(
                         },
                         icon = Icons.Default.CheckCircle,
                         onClick = { onToggleMastered(activeLetter.key) },
-                        modifier = Modifier.weight(1f).testTag("arabic_mark_mastered_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .tutorialTarget(TutorialTargetKeys.ARABIC_MASTERED_BTN)
+                            .testTag("arabic_mark_mastered_button")
                     )
                     GlassFilterChip(
                         label = if (isBn) "AI-কে প্রশ্ন" else "Ask RuhZena AI",

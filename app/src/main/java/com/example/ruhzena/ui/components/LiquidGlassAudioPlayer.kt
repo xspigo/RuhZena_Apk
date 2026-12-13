@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +47,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material3.CircularProgressIndicator
+import com.example.ruhzena.core.ui.RuhZenaLoadingRing
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -232,7 +238,12 @@ fun LiquidGlassAudioPlayerBar(
                     .testTag("audio_play_pause_button")
             ) {
                 if (state.isBuffering) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.onAccent, strokeWidth = 2.dp)
+                    RuhZenaLoadingRing(
+                        size = 18.dp,
+                        strokeWidth = 2.2.dp,
+                        color = palette.onAccent,
+                        trackColor = palette.onAccent.copy(alpha = 0.25f)
+                    )
                 } else {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -289,13 +300,15 @@ fun LiquidGlassAudioPlayerBar(
             onDismissRequest = { showFullSheet = false },
             sheetState = sheetState,
             containerColor = palette.surfaceBg,
-            contentColor = palette.textPrimary
+            contentColor = palette.textPrimary,
+            contentWindowInsets = { WindowInsets.safeDrawing }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 52.dp)
                     .testTag("audio_now_playing_sheet"),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -423,7 +436,12 @@ fun LiquidGlassAudioPlayerBar(
                             .testTag("audio_sheet_play_pause")
                     ) {
                         if (state.isBuffering) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), color = palette.onAccent, strokeWidth = 2.5.dp)
+                            RuhZenaLoadingRing(
+                                size = 26.dp,
+                                strokeWidth = 2.6.dp,
+                                color = palette.onAccent,
+                                trackColor = palette.onAccent.copy(alpha = 0.25f)
+                            )
                         } else {
                             Icon(
                                 imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -700,16 +718,20 @@ private fun LiveWaveformBars(
     barCount: Int = 4,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
+    val phase by if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "waveform")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 6.28318f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(950, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
 
     Canvas(modifier = modifier) {
         val gap = size.width / (barCount * 2f)

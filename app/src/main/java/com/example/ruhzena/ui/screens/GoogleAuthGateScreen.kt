@@ -1,25 +1,32 @@
 package com.example.ruhzena.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Lock
@@ -30,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,8 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,7 +68,10 @@ import com.example.ui.theme.LocalRuhZenaPalette
 import kotlinx.coroutines.launch
 
 @Composable
-fun GoogleAuthGateScreen() {
+fun GoogleAuthGateScreen(
+    autoAttemptSignIn: Boolean = true,
+    onContinueWithoutSignIn: () -> Unit = {}
+) {
     val palette = LocalRuhZenaPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -66,8 +79,9 @@ fun GoogleAuthGateScreen() {
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Attempt silent auto sign-in once on launch; always keep the explicit button visible.
-    LaunchedEffect(Unit) {
+    // Attempt silent auto sign-in once on launch unless the user explicitly signed out.
+    LaunchedEffect(autoAttemptSignIn) {
+        if (!autoAttemptSignIn) return@LaunchedEffect
         isSigningIn = true
         when (val outcome = FirebaseAuthHelper.attemptAutoSignIn(context)) {
             is GoogleAuthOutcome.Success -> {
@@ -91,39 +105,51 @@ fun GoogleAuthGateScreen() {
                 Brush.verticalGradient(
                     listOf(palette.voidBg, palette.surfaceBg, palette.voidBg)
                 )
-            )
-            .systemBarsPadding(),
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 52.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Emblem
+            // Official RuhZena Brand Logo with Name inside a Brushed Silver Halo
             Box(
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
+                    .size(148.dp)
+                    .clip(RoundedCornerShape(30.dp))
                     .background(
                         Brush.radialGradient(
                             listOf(
-                                palette.accentPrimary.copy(alpha = 0.28f),
-                                palette.surfaceBg
+                                palette.cardElevatedBg,
+                                palette.cardBg
                             )
                         )
-                    ),
+                    )
+                    .border(
+                        width = 1.1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                palette.highlightTop,
+                                palette.gold.copy(alpha = 0.55f),
+                                palette.borderNeutral
+                            )
+                        ),
+                        shape = RoundedCornerShape(30.dp)
+                    )
+                    .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.CloudDone,
+                Image(
+                    painter = painterResource(id = R.drawable.ruhzena_brand_splash),
                     contentDescription = stringResource(R.string.auth_cloud_emblem_desc),
-                    tint = palette.accentPrimary,
-                    modifier = Modifier.size(40.dp)
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -185,63 +211,102 @@ fun GoogleAuthGateScreen() {
                 }
             }
 
-            Button(
-                onClick = {
-                    if (isSigningIn) return@Button
-                    errorMessage = null
-                    scope.launch {
-                        isSigningIn = true
-                        when (val outcome = FirebaseAuthHelper.signInWithGoogle(context)) {
-                            is GoogleAuthOutcome.Success -> {
-                                errorMessage = null
-                            }
-                            GoogleAuthOutcome.Cancelled -> {
-                                errorMessage = null
-                            }
-                            GoogleAuthOutcome.NoSavedCredential -> {
-                                errorMessage = context.getString(R.string.auth_no_google_account_error)
-                            }
-                            is GoogleAuthOutcome.Error -> {
-                                errorMessage = outcome.message
-                            }
-                        }
-                        isSigningIn = false
-                    }
-                },
-                enabled = !isSigningIn,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accentPrimary,
-                    contentColor = palette.voidBg
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("google_sign_in_button")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isSigningIn) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = palette.voidBg
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = {
+                        if (isSigningIn) return@Button
+                        errorMessage = null
+                        scope.launch {
+                            isSigningIn = true
+                            when (val outcome = FirebaseAuthHelper.signInWithGoogle(context)) {
+                                is GoogleAuthOutcome.Success -> {
+                                    errorMessage = null
+                                }
+                                GoogleAuthOutcome.Cancelled -> {
+                                    errorMessage = null
+                                }
+                                GoogleAuthOutcome.NoSavedCredential -> {
+                                    errorMessage = context.getString(R.string.auth_no_google_account_error)
+                                }
+                                is GoogleAuthOutcome.Error -> {
+                                    errorMessage = outcome.message
+                                }
+                            }
+                            isSigningIn = false
+                        }
+                    },
+                    enabled = !isSigningIn,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.voidBg
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("google_sign_in_button")
+                ) {
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.voidBg
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.auth_signing_in_label),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.auth_sign_in_with_google),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onContinueWithoutSignIn,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = palette.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("continue_without_sign_in_button")
+                ) {
                     Text(
-                        text = stringResource(R.string.auth_signing_in_label),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        text = stringResource(R.string.auth_continue_without_sign_in),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium)
                     )
-                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Icon(
-                        imageVector = Icons.Default.AccountCircle,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.auth_sign_in_with_google),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        tint = palette.accentPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+
+                Text(
+                    text = stringResource(R.string.auth_optional_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
         }
     }

@@ -702,9 +702,9 @@ object IslamicContentData {
             sourceRef = "Jami` at-Tirmidhi 2140",
             grading = "Hasan Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:2140",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_musa_confidence",
@@ -744,8 +744,8 @@ object IslamicContentData {
             arabicText = "أَحَبُّ الأَعْمَالِ إِلَى اللَّهِ أَدْوَمُهَا وَإِنْ قَلَّ",
             transliterationEn = "Aḥabbul-a'māli ilallāhi adwamuhā wa in qall.",
             transliterationBn = "আহাব্বুল আ'মালি ইলাল্লাহি আদওয়ামুহা ওয়া ইন ক্বাল্ল।",
-            bodyEn = "The Prophet (ﷺ) taught that the deeds most beloved to Allah are those done consistently, even if small. Apply this to Quran reading, workouts, and sleep routines—sustainable daily steps beat temporary bursts.",
-            bodyBn = "রাসূলুল্লাহ (ﷺ) শিক্ষা দিয়েছেন, আল্লাহর কাছে সবচেয়ে প্রিয় আমল হলো যা নিয়মিত করা হয়—যদিও তা পরিমাণে অল্প হয়। কুরআন পাঠ, ব্যায়াম ও ঘুমের রুটিনে ছোট কিন্তু ধারাবাহিক পদক্ষেপ বজায় রাখুন।",
+            bodyEn = "Narrated by Aishah (RA) in Sahih al-Bukhari (6464) and Sahih Muslim (783), the Prophet (ﷺ) taught: 'Do good deeds properly, sincerely, and moderately, and know that the most beloved deed to Allah is the most regular and constant—even if it is small.' Classical scholars explain that steady daily devotion reshapes the heart far more deeply than exhausting bursts followed by burnout. Apply this to five daily prayers, a few verses of Quran, hydration, exercise, and sleep: small faithful steps sustained every day build lasting Istiqamah.",
+            bodyBn = "আয়েশা (রা.) থেকে সহীহ বুখারী (৬৪৬৪) ও সহীহ মুসলিম (৭৮৩)-এ বর্ণিত, রাসূলুল্লাহ (ﷺ) শিক্ষা দিয়েছেন: 'সঠিক ও মধ্যমপন্থায় নেক আমল করো এবং জেনে রেখো—আল্লাহর কাছে সবচেয়ে প্রিয় আমল হলো যা নিয়মিত ও ধারাবাহিকভাবে করা হয়, যদিও তা পরিমাণে অল্প হয়।' আলেমগণ বলেন, হঠাৎ প্রবল উৎসাহে ক্লান্ত হয়ে থেমে যাওয়ার চেয়ে প্রতিদিন অল্প কিন্তু স্থায়ী আমল অন্তরকে গভীরভাবে বদলে দেয়। সালাত, কুরআন তিলাওয়াত, ব্যায়াম ও স্বাস্থ্যকর অভ্যাসে এই ধারাবাহিকতাই প্রকৃত ইস্তিকামাহ।",
             sourceRef = "Sahih al-Bukhari 6464 & Sahih Muslim 783",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:6464"
@@ -759,8 +759,8 @@ object IslamicContentData {
             arabicText = "إِنَّ لِجَسَدِكَ عَلَيْكَ حَقًّا",
             transliterationEn = "Inna lijasadika 'alayka ḥaqqā.",
             transliterationBn = "ইন্না লিজাসাদিকা আলাইকা হাক্ক্বা।",
-            bodyEn = "In Sahih al-Bukhari, Abdullah ibn Amr was reminded that neglecting rest and bodily health is not piety—the body has a clear right over you. Caring for strength, hydration, and rest is part of balanced stewardship.",
-            bodyBn = "সহীহ বুখারীতে বর্ণিত হয়েছে, শরীর ও বিশ্রামকে অবহেলা করা তাকওয়া নয়; বরং আপনার শরীরেরও আপনার ওপর অধিকার রয়েছে। শারীরিক শক্তি, পানি পান ও পর্যাপ্ত ঘুম বজায় রাখা ইসলামের ভারসাম্যপূর্ণ জীবনবিধানের অংশ।",
+            bodyEn = "In Sahih al-Bukhari (5199), when Abdullah ibn Amr ibn al-'As (RA) vowed to fast every single day and stand in prayer all night without rest, the Prophet (ﷺ) gently corrected him: 'Fast and break your fast, pray and sleep, for your body has a right over you, your eyes have a right over you, and your spouse has a right over you.' Islam rejects extreme self-neglect as a sign of piety—caring for your hydration, wholesome nutrition, physical strength, and restorative sleep is honoring an Amanah (sacred trust) from Allah.",
+            bodyBn = "সহীহ বুখারীতে (৫১৯৯) বর্ণিত হয়েছে, সাহাবী আবদুল্লাহ ইবনে আমর (রা.) প্রতিদিন রোজা রাখা ও সারারাত না ঘুমিয়ে ইবাদতের সংকল্প করলে নবী (ﷺ) তাঁকে নম্রভাবে সংশোধন করে বলেন: 'রোজা রাখো আবার বিরতি দাও, নামাজ পড়ো আবার ঘুমাও—কারণ তোমার শরীরেরও তোমার ওপর হক আছে, তোমার চোখেরও হক আছে এবং তোমার পরিবারেরও হক আছে।' শরীর ও বিশ্রামকে অবহেলা করা তাকওয়া নয়; বরং সঠিক পানি পান, পুষ্টিকর খাদ্য, ব্যায়াম ও ঘুমের মাধ্যমে শরীরের যত্ন নেওয়া আল্লাহর দেওয়া আমানত রক্ষার অংশ।",
             sourceRef = "Sahih al-Bukhari 5199",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:5199"
@@ -774,8 +774,8 @@ object IslamicContentData {
             arabicText = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا • إِنَّ مَعَ ٱلْعُسْرِ يُسْرًا",
             transliterationEn = "Fa inna ma'al-'usri yusrā • Inna ma'al-'usri yusrā",
             transliterationBn = "ফা ইন্না মা'আল উসরি ইউসরা • ইন্না মা'আল উসরি ইউসরা",
-            bodyEn = "Surah Ash-Sharh repeats that relief is present alongside difficulty—not merely after it. When building discipline or overcoming habits, treat setbacks as moments to return calmly rather than quit.",
-            bodyBn = "সূরা আল-ইনশিরাহ স্মরণ করিয়ে দেয় যে প্রতিটি কষ্টের সাথেই স্বস্তি বিদ্যমান। অভ্যাস গড়ার পথে কোনো দিন ব্যর্থ হলে হতাশ না হয়ে শান্তভাবে আবার শুরু করুন।",
+            bodyEn = "In Surah Ash-Sharh (94:5–6), Allah emphasizes two subtle linguistic mercies highlighted by classical Tafsir scholars (including Ibn Kathir and Al-Qurtubi): first, the word 'ma'a' (WITH) means relief is already woven alongside hardship—not merely waiting at some distant future; second, 'al-'usr' (hardship) is definite (one hardship) while 'yusran' (ease) is indefinite and repeated twice, symbolizing that a single hardship can never overpower two divine promises of ease.",
+            bodyBn = "সূরা আল-ইনশিরাহ (৯৪:৫–৬)-এ তাফসীরবিদগণ দুটি অনন্য আরবি ভাষাতাত্ত্বিক রহমত তুলে ধরেছেন: প্রথমত, 'মাআ' (সাথে) শব্দের অর্থ হলো স্বস্তি কেবল কষ্টের পরে নয়, বরং কষ্টের ভেতর দিয়েই তৈরি হচ্ছে; দ্বিতীয়ত, আরবি ব্যাকরণ অনুযায়ী 'আল-উসর' (কষ্ট) নির্দিষ্ট (একটি), কিন্তু 'ইউসরা' (স্বস্তি) অনির্দিষ্ট ও দু'বার উল্লিখিত—অর্থাৎ একটি কষ্ট কখনো আল্লাহর পক্ষ থেকে আসা দুটি স্বস্তিকে পরাজিত করতে পারে না।",
             sourceRef = "Quran — Surah Ash-Sharh 94:5–6",
             grading = "Quran",
             sourceUrl = "https://quran.com/94/5-6"
@@ -789,8 +789,8 @@ object IslamicContentData {
             arabicText = "لَيْسَ الشَّدِيدُ بِالصُّرَعَةِ، إِنَّمَا الشَّدِيدُ الَّذِي يَمْلِكُ نَفْسَهُ عِنْدَ الْغَضَبِ",
             transliterationEn = "Laysash-shadīdu biṣ-ṣura'ah, innamash-shadīdulladhī yamliku nafsahu 'indal-ghaḍab.",
             transliterationBn = "লাইসাশ-শাদীদু বিস-সুরাআহ, ইন্নামাশ-শাদীদুল্লাযী ইয়ামলিকু নাফসাহু ইনদাল গাদাব।",
-            bodyEn = "True strength is not overpowering others physically; true strength is self-mastery when provoked. Pause, breathe, seek refuge in Allah, and speak with dignity.",
-            bodyBn = "প্রকৃত শক্তি অন্যকে কুস্তিতে হারানো নয়; প্রকৃত শক্তি হলো রাগের মুহূর্তে নিজেকে নিয়ন্ত্রণ করতে পারা। থামুন, শ্বাস নিন এবং সংযম বজায় রাখুন।",
+            bodyEn = "Narrated by Abu Hurairah (RA) in Sahih al-Bukhari (6114) and Sahih Muslim (2609), Prophet Muhammad (ﷺ) redefined true strength: it is not throwing opponents to the ground in wrestling, but holding complete command over one's tongue, tone, and actions in the heat of anger. Practical Prophetic steps when provoked: pause and stay silent, seek refuge in Allah from Shaytan ('A'udhu billahi minash-shaytanir-rajim'), change posture (sit if standing), and cool the moment with Wudu.",
+            bodyBn = "আবু হুরাইরা (রা.) থেকে সহীহ বুখারী (৬১১৪) ও সহীহ মুসলিম (২৬০৯)-এ বর্ণিত—রাসূলুল্লাহ (ﷺ) প্রকৃত শক্তির নতুন সংজ্ঞা দিয়েছেন: কুস্তিতে অন্যকে পরাজিত করা আসল বীরত্ব নয়; বরং রাগের উত্তপ্ত মুহূর্তে নিজের জিহ্বা, আচরণ ও আবেগকে নিয়ন্ত্রণ করতে পারাই প্রকৃত শক্তি। রাগ উঠলে নববী আমল হলো: চুপ থাকা, 'আউযুবিল্লাহি মিনাশ শায়তানির রাজীম' পড়া, দাঁড়িয়ে থাকলে বসে পড়া এবং ঠাণ্ডা পানিতে ওযু করা।",
             sourceRef = "Sahih al-Bukhari 6114",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:6114"

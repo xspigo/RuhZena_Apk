@@ -20,6 +20,7 @@ import com.example.ruhzena.core.i18n.AppLanguage
 import com.example.ruhzena.core.sensors.LocationFetchResult
 import com.example.ruhzena.core.sensors.LocationHelper
 import com.example.ruhzena.data.cloud.CloudSyncStatus
+import com.example.ruhzena.data.cloud.RuhZenaCloudRepository
 import com.example.ruhzena.data.islamic.AyahExplanation
 import com.example.ruhzena.data.islamic.CityPreset
 import com.example.ruhzena.data.islamic.CountryCatalog
@@ -33,6 +34,8 @@ import com.example.ruhzena.data.islamic.QuranAyah
 import com.example.ruhzena.data.islamic.QuranReciter
 import com.example.ruhzena.data.islamic.SurahCatalog
 import com.example.ruhzena.data.islamic.SurahLoadResult
+import com.example.ruhzena.data.islamic.IslamicContentData
+import com.example.ruhzena.data.local.AiChatSessionEntity
 import com.example.ruhzena.data.local.AiMemoryEntity
 import com.example.ruhzena.data.local.AiMessageEntity
 import com.example.ruhzena.data.local.AiProviderHealthEntity
@@ -43,9 +46,21 @@ import com.example.ruhzena.data.local.HabitEntity
 import com.example.ruhzena.data.local.JournalEntryEntity
 import com.example.ruhzena.data.local.MealLogEntity
 import com.example.ruhzena.data.local.SleepLogEntity
+import com.example.ruhzena.data.local.SyncStateEntity
+import com.example.ruhzena.data.local.ArabicWordProgressEntity
+import com.example.ruhzena.data.local.ArabicWritingProgressEntity
+import com.example.ruhzena.data.local.EducationExamAttemptEntity
+import com.example.ruhzena.data.local.EducationLessonProgressEntity
+import com.example.ruhzena.data.local.EducationSearchHistoryEntity
+import com.example.ruhzena.data.local.EducationStudyActivityEntity
+import com.example.ruhzena.data.local.TasbihRecordEntity
 import com.example.ruhzena.data.local.UserPreferences
 import com.example.ruhzena.data.local.WaterLogEntity
 import com.example.ruhzena.data.local.WorkoutLogEntity
+import com.example.ruhzena.data.sync.RuhZenaSyncScheduler
+import com.example.ruhzena.education.model.EducationMode
+import com.example.ruhzena.education.model.ExamSubmissionResult
+import com.example.ruhzena.education.ui.ActiveExamRequest
 import com.example.ruhzena.media.AudioPlaybackState
 import com.example.ruhzena.notifications.ReminderScheduler
 import com.example.ruhzena.notifications.RuhZenaNotificationHelper
@@ -53,18 +68,29 @@ import com.example.ruhzena.notifications.RuhZenaReminderWorker
 import com.example.ruhzena.widgets.RuhZenaWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
@@ -72,6 +98,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 private const val VM_TAG = "RuhZenaViewModel"
 
@@ -96,6 +123,7 @@ data class AyahExplanationState(
 data class AiChatUiState(
     val personality: AiPersonality = AiPersonality.PEACE_COMPANION,
     val researchOnlineEnabled: Boolean = true,
+    val deepResearchEnabled: Boolean = true,
     val isThinking: Boolean = false,
     val statusHint: String = "",
     val streamingText: String = "",
@@ -112,6 +140,19 @@ sealed interface MealScanUiState {
     data class Error(val message: String) : MealScanUiState
 }
 
+/**
+ * Compact root-level snapshot consumed by MainActivity so frequent preference writes
+ * (e.g. Quran scroll last-read ayah, Tasbih count, dismissals) NEVER recompose RuhZenaTheme
+ * or the entire root composition tree.
+ */
+data class ThemeLocaleUiState(
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val themeMode: String = "DARK_GLASS",
+    val uiFontScale: Float = 1.0f,
+    val reducedMotion: Boolean = false,
+    val userName: String = ""
+)
+
 class RuhZenaViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RuhZenaApplication
     private val prefsRepo = app.preferencesRepository
@@ -127,14 +168,61 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val _preferencesReady = MutableStateFlow(false)
+    val preferencesReady: StateFlow<Boolean> = _preferencesReady.asStateFlow()
+
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
+        .onEach { _preferencesReady.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, prefsRepo.initialFastBootPreferences())
+
+    val themeLocaleState: StateFlow<ThemeLocaleUiState> = preferences
+        .map {
+            ThemeLocaleUiState(
+                language = it.language,
+                themeMode = it.themeMode,
+                uiFontScale = it.uiFontScale,
+                reducedMotion = it.reducedMotion,
+                userName = it.userName
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            prefsRepo.initialFastBootPreferences().let {
+                ThemeLocaleUiState(
+                    language = it.language,
+                    themeMode = it.themeMode,
+                    uiFontScale = it.uiFontScale,
+                    reducedMotion = it.reducedMotion,
+                    userName = it.userName
+                )
+            }
+        )
 
     val isOnline: StateFlow<Boolean> = app.connectivityMonitor.isOnline
 
     val audioState: StateFlow<AudioPlaybackState> = audioController.state
+    val offlineAudioState: StateFlow<com.example.ruhzena.media.OfflineAudioDownloadState> =
+        audioController.offlineDownloadState
 
-    val speakingItemId: StateFlow<String?> = speechPlayer.speakingItemId
+    val speakingItemId: StateFlow<String?> = combine(
+        speechPlayer.speakingItemId,
+        audioController.state
+    ) { speechId, audio ->
+        speechId ?: if (audio.isDhikrMode && (audio.isPlaying || audio.isBuffering)) {
+            audio.activeTrackId
+        } else {
+            null
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val speechIsPaused: StateFlow<Boolean> = speechPlayer.isPaused
+    val kokoroInstallState: StateFlow<com.example.ruhzena.media.kokoro.KokoroInstallState> =
+        speechPlayer.kokoroModelManager.installState
+    val kokoroInstalledVoices: StateFlow<Set<String>> =
+        speechPlayer.kokoroModelManager.installedVoices
+    val kokoroDownloadingVoiceId: StateFlow<String?> =
+        speechPlayer.kokoroModelManager.downloadingVoiceId
 
     val cachedSurahNumbers: StateFlow<List<Int>> = quranRepo.observeCachedSurahNumbers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -190,7 +278,41 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     val bookmarks: StateFlow<List<BookmarkEntity>> = dataRepo.observeBookmarks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val unifiedAiMessages: StateFlow<List<AiMessageEntity>> = dataRepo.observeAllAiMessages()
+    val educationLessonProgress: StateFlow<List<EducationLessonProgressEntity>> =
+        dataRepo.observeEducationLessonProgress()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val educationExamAttempts: StateFlow<List<EducationExamAttemptEntity>> =
+        dataRepo.observeEducationExamAttempts()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val educationStudyActivity: StateFlow<List<EducationStudyActivityEntity>> =
+        dataRepo.observeEducationStudyActivity()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val arabicWordProgress: StateFlow<List<ArabicWordProgressEntity>> =
+        dataRepo.observeArabicWordProgress()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val arabicWritingProgress: StateFlow<List<ArabicWritingProgressEntity>> =
+        dataRepo.observeArabicWritingProgress()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val educationSearchHistory: StateFlow<List<EducationSearchHistoryEntity>> =
+        dataRepo.observeEducationSearchHistory()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeAiSessionId = MutableStateFlow(
+        prefsRepo.initialFastBootPreferences().lastActiveAiSessionId.ifBlank { "unified" }
+    )
+    val activeAiSessionId: StateFlow<String> = _activeAiSessionId.asStateFlow()
+
+    val aiChatSessions: StateFlow<List<AiChatSessionEntity>> = dataRepo.observeAiChatSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val unifiedAiMessages: StateFlow<List<AiMessageEntity>> = _activeAiSessionId
+        .flatMapLatest { sid -> dataRepo.observeAiMessagesForSession(sid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val aiMemories: StateFlow<List<AiMemoryEntity>> = dataRepo.observeAiMemories()
@@ -223,6 +345,8 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     private val _aiUiState = MutableStateFlow(AiChatUiState())
     val aiUiState: StateFlow<AiChatUiState> = _aiUiState.asStateFlow()
 
+    private var activeAiJob: Job? = null
+
     private val _mealScanState = MutableStateFlow<MealScanUiState>(MealScanUiState.Idle)
     val mealScanState: StateFlow<MealScanUiState> = _mealScanState.asStateFlow()
 
@@ -243,9 +367,20 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     private val _cloudSyncStatus = MutableStateFlow(CloudSyncStatus())
     val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
 
+    private val _initialCloudRestorePending = MutableStateFlow(
+        runCatching {
+            val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            val boot = prefsRepo.initialFastBootPreferences()
+            uid != null && !(boot.onboardingCompleted && prefsRepo.getLastRestoredCloudUid() == uid)
+        }.getOrDefault(false)
+    )
+    val initialCloudRestorePending: StateFlow<Boolean> = _initialCloudRestorePending.asStateFlow()
+
     private var activeCloudUid: String? = null
     private var activeCloudDisplayName: String? = null
     private var activeCloudEmail: String? = null
+    private var profileMirrorJob: Job? = null
+    private var lastGpsElevationMeters: Double = 0.0
 
     private val _prayerSchedule = MutableStateFlow(
         PrayerCalculator.calculateForDate(
@@ -269,7 +404,32 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     val tasbihCurrentCount: StateFlow<Int> = _tasbihCurrentCount.asStateFlow()
 
     init {
-        loadSurah(1)
+        // Defer Surah 1 hydration slightly so cold-start first frames & sign-in restore get full CPU priority
+        viewModelScope.launch {
+            delay(450L)
+            loadSurah(1)
+        }
+
+        // Keep audioController's active reciter & offline inventory synced with saved preferences
+        viewModelScope.launch {
+            preferences
+                .map { it.selectedReciterId }
+                .distinctUntilChanged()
+                .collect { reciterId ->
+                    val reciter = SurahCatalog.reciters.firstOrNull { it.id == reciterId }
+                        ?: SurahCatalog.reciters.first()
+                    audioController.syncActiveReciter(reciter)
+                }
+        }
+
+        // Clean up any stale/broken legacy Kokoro ONNX cache silently so app stays fast and lightweight
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { speechPlayer.purgeStaleKokoroCacheOnce() }
+        }
+
+        // Always start RuhZena AI on a fresh New Chat page on app launch & after Google restore
+        // so previous conversations stay organized inside the left-swipe Chat History drawer.
+        startNewAiChatSession()
 
         viewModelScope.launch {
             habits.collect { list ->
@@ -279,27 +439,137 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
+        // 1. Lightweight Prayer Schedule collector (recalculates ONLY when location/method changes)
         viewModelScope.launch {
-            preferences.collect { prefs ->
-                val method = PrayerCalcMethod.fromId(prefs.prayerCalcMethod)
-                val asrShadow = if (prefs.asrJuristicMethod == "HANAFI") 2.0 else 1.0
-                val tz = TimeZone.getTimeZone(prefs.locationTimeZoneId)
-                val cal = Calendar.getInstance(tz)
-                val sched = PrayerCalculator.calculateForDate(
-                    latitude = prefs.latitude,
-                    longitude = prefs.longitude,
-                    method = method,
-                    calendar = cal,
-                    timeZone = tz,
-                    asrShadowFactorOverride = asrShadow
-                )
-                _prayerSchedule.value = sched
-                _nextPrayer.value = PrayerCalculator.getNextPrayer(sched, cal)
-                _aiUiState.update { cur ->
-                    val savedPersonality = AiPersonality.fromId(prefs.aiPersonalityMode)
-                    if (cur.personality != savedPersonality) cur.copy(personality = savedPersonality) else cur
+            preferences
+                .map {
+                    listOf(
+                        it.latitude,
+                        it.longitude,
+                        it.locationTimeZoneId,
+                        it.prayerCalcMethod,
+                        it.asrJuristicMethod
+                    )
                 }
-                ReminderScheduler.syncSchedules(app, prefs)
+                .distinctUntilChanged()
+                .collect {
+                    val prefs = preferences.value
+                    val method = PrayerCalcMethod.fromId(prefs.prayerCalcMethod)
+                    val asrShadow = if (prefs.asrJuristicMethod == "HANAFI") 2.0 else 1.0
+                    val tz = TimeZone.getTimeZone(prefs.locationTimeZoneId)
+                    val cal = Calendar.getInstance(tz)
+                    val sched = PrayerCalculator.calculateForDate(
+                        latitude = prefs.latitude,
+                        longitude = prefs.longitude,
+                        method = method,
+                        calendar = cal,
+                        timeZone = tz,
+                        asrShadowFactorOverride = asrShadow,
+                        elevationMeters = lastGpsElevationMeters
+                    )
+                    _prayerSchedule.value = sched
+                    _nextPrayer.value = PrayerCalculator.getNextPrayer(sched, cal)
+                }
+        }
+
+        // 2. Lightweight AI personality & TTS voice configuration collector
+        viewModelScope.launch {
+            preferences
+                .map {
+                    listOf(
+                        it.aiPersonalityMode,
+                        it.speechVoiceStyle,
+                        it.kokoroVoiceId,
+                        it.characterGender,
+                        it.ttsSpeechSpeed,
+                        it.ttsEngineMode,
+                        it.onlineTtsVoiceId
+                    )
+                }
+                .distinctUntilChanged()
+                .collect {
+                    val prefs = preferences.value
+                    _aiUiState.update { cur ->
+                        val savedPersonality = AiPersonality.fromId(prefs.aiPersonalityMode)
+                        if (cur.personality != savedPersonality) cur.copy(personality = savedPersonality) else cur
+                    }
+                    speechPlayer.preferredVoiceStyle = prefs.speechVoiceStyle
+                    speechPlayer.selectedKokoroVoiceId = prefs.kokoroVoiceId
+                    speechPlayer.selectedOnlineVoiceId = prefs.onlineTtsVoiceId
+                    speechPlayer.userProfileGender = prefs.characterGender
+                    speechPlayer.speechSpeedMultiplier = prefs.ttsSpeechSpeed
+                    speechPlayer.ttsEngineMode = prefs.ttsEngineMode
+                }
+        }
+
+        // 3. Background Adhan prefetch ONLY when selected Muezzin changes (staggered off cold start)
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(3_500L)
+            preferences
+                .map { it.adhanMuezzinId }
+                .distinctUntilChanged()
+                .collect { muezzinId ->
+                    com.example.ruhzena.media.FullAdhanAudioManager.prefetchFullAdhan(app, muezzinId)
+                }
+        }
+
+        // 4. Background AlarmManager & WorkManager sync ONLY when reminder/prayer settings change
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(1_200L)
+            preferences
+                .map {
+                    listOf(
+                        it.latitude,
+                        it.longitude,
+                        it.locationTimeZoneId,
+                        it.prayerCalcMethod,
+                        it.asrJuristicMethod,
+                        it.quietHoursEnabled,
+                        it.quietStartHour,
+                        it.quietEndHour,
+                        it.prayerRemindersEnabled,
+                        it.waterRemindersEnabled,
+                        it.adhkarRemindersEnabled,
+                        it.workoutRemindersEnabled,
+                        it.bedtimeRemindersEnabled,
+                        it.lessonRemindersEnabled,
+                        it.hourlyMotivationEnabled,
+                        it.notificationToneUri,
+                        it.notificationVibrationEnabled,
+                        it.mutedUntilEpochMs,
+                        it.educationReminderHour,
+                        it.educationReminderMinute,
+                        it.language.name
+                    )
+                }
+                .distinctUntilChanged()
+                .collect {
+                    ReminderScheduler.syncSchedules(app, preferences.value)
+                }
+        }
+
+        // Hydrate persisted last cloud sync timestamp immediately, then defer heavy Quran search-index warm-up
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val savedSync = dataRepo.getGlobalSyncState()
+                if (savedSync != null && savedSync.lastStableSyncEpochMs > 0L && _cloudSyncStatus.value.lastSyncedEpochMs == 0L) {
+                    _cloudSyncStatus.update { cur ->
+                        if (cur.lastSyncedEpochMs == 0L) {
+                            cur.copy(lastSyncedEpochMs = savedSync.lastStableSyncEpochMs)
+                        } else cur
+                    }
+                }
+            }
+            delay(5_500L)
+            runCatching { quranRepo.warmSearchIndex() }
+        }
+
+        // Automatically resume cloud backup whenever internet reconnects while signed in
+        viewModelScope.launch {
+            isOnline.collect { online ->
+                if (online && activeCloudUid != null && !_cloudSyncStatus.value.synced && !_cloudSyncStatus.value.syncing) {
+                    syncWithFirebaseCloud()
+                }
             }
         }
 
@@ -313,109 +583,473 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun prepareCloudRestoreIfNeeded(uid: String?) {
+        if (uid == null) return
+        val alreadyRestoredThisUid = preferences.value.onboardingCompleted &&
+            prefsRepo.getLastRestoredCloudUid() == uid
+        if (activeCloudUid != uid && !alreadyRestoredThisUid) {
+            _initialCloudRestorePending.value = true
+        }
+    }
+
     fun bindAuthenticatedUser(uid: String, displayName: String?, email: String?) {
         if (activeCloudUid == uid) return
         activeCloudUid = uid
         activeCloudDisplayName = displayName
         activeCloudEmail = email
+        val alreadyRestoredThisUid = preferences.value.onboardingCompleted &&
+            prefsRepo.getLastRestoredCloudUid() == uid
+        if (!alreadyRestoredThisUid) {
+            _initialCloudRestorePending.value = true
+        }
         syncWithFirebaseCloud()
     }
 
+    fun clearAuthenticatedUser() {
+        profileMirrorJob?.cancel()
+        profileMirrorJob = null
+        activeCloudUid = null
+        activeCloudDisplayName = null
+        activeCloudEmail = null
+        prefsRepo.clearLastRestoredCloudUid()
+        _initialCloudRestorePending.value = false
+        _cloudSyncStatus.value = CloudSyncStatus()
+    }
+
+    fun prepareForSignOut() {
+        clearAuthenticatedUser()
+        viewModelScope.launch {
+            prefsRepo.resetOnboardingForSignOut()
+        }
+    }
+
     fun syncWithFirebaseCloud() {
-        val uid = activeCloudUid ?: return
+        val uid = activeCloudUid ?: run {
+            _initialCloudRestorePending.value = false
+            return
+        }
         if (_cloudSyncStatus.value.syncing) return
         viewModelScope.launch {
+            val isBn = preferences.value.language == AppLanguage.BANGLA
             _cloudSyncStatus.update { it.copy(syncing = true, errorMessage = null) }
             try {
-                // 1. Pull remote cloud state & merge any records missing locally
-                val pullRes = cloudRepo.pullCloudBundle()
-                pullRes.onSuccess { bundle ->
-                    val currentPrefs = preferences.value
-                    bundle.profile?.let { remote ->
-                        if (currentPrefs.lastReadSurah == 1 && currentPrefs.lastReadAyah == 1 &&
-                            (remote.lastReadSurah > 1 || remote.lastReadAyah > 1)
-                        ) {
-                            prefsRepo.setLastRead(remote.lastReadSurah, remote.lastReadAyah)
-                        }
-                        if (remote.hydrationGoalMl in 500..10000 && currentPrefs.hydrationGoalMl == 2500) {
-                            prefsRepo.setHydrationGoal(remote.hydrationGoalMl)
+                // =========================================================================
+                // PHASE 1 (ULTRA-FAST GATE — ~120–250ms, 1 single Firestore document read):
+                // Fetch ONLY users/{uid} so onboarding & per-section tutorial state restore
+                // BEFORE navigating — zero Onboarding flash, zero Tutorial flash!
+                // =========================================================================
+                var profileRes = withTimeoutOrNull(7_000L) {
+                    cloudRepo.pullUserProfileOnly(preferServer = true)
+                }
+                if (profileRes == null || profileRes.isFailure) {
+                    // Instant cache fallback if server is temporarily unreachable
+                    val cacheRes = withTimeoutOrNull(1_500L) {
+                        cloudRepo.pullUserProfileOnly(preferServer = false)
+                    }
+                    if (cacheRes != null && cacheRes.isSuccess) {
+                        profileRes = cacheRes
+                    }
+                }
+
+                // CRITICAL DATA-SAFETY GUARD:
+                // Never push local state over cloud when the profile pull failed!
+                if (profileRes == null || profileRes.isFailure) {
+                    _initialCloudRestorePending.value = false
+                    val errMsg = if (profileRes == null) {
+                        if (isBn) "ক্লাউড সার্ভারে সংযোগ করতে সময় বেশি লাগছে — ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+                        else "Cloud backup timed out — check your internet connection and tap Sync Now."
+                    } else {
+                        RuhZenaCloudRepository.friendlyErrorMessage(profileRes.exceptionOrNull(), isBn)
+                    }
+                    _cloudSyncStatus.update {
+                        it.copy(
+                            synced = false,
+                            syncing = false,
+                            errorMessage = errMsg
+                        )
+                    }
+                    return@launch
+                }
+
+                val remoteProfile = profileRes.getOrNull()
+                if (remoteProfile != null) {
+                    val inferOnboardingDone = remoteProfile.onboardingCompleted ||
+                        remoteProfile.characterGender.isNotBlank() ||
+                        (remoteProfile.displayName.isNotBlank() && (
+                            remoteProfile.tasbihTotalCount > 0 ||
+                                remoteProfile.lastReadSurah > 1 ||
+                                remoteProfile.lastReadAyah > 1 ||
+                                remoteProfile.completedTutorialPagesCsv.isNotBlank() ||
+                                remoteProfile.tutorialCompleted
+                            ))
+                    val outcome = prefsRepo.applyCloudProfileRestore(
+                        remote = remoteProfile,
+                        shouldMarkOnboardingDone = inferOnboardingDone
+                    )
+                    // Wait for DataStore -> `preferences` StateFlow to reflect the restored values
+                    // BEFORE dropping the restore gate so Onboarding/Tutorial NEVER flash for even 1 frame!
+                    withTimeoutOrNull(700L) {
+                        preferences.first { cur ->
+                            (!outcome.onboardingCompleted || cur.onboardingCompleted) &&
+                                (!outcome.tutorialCompleted || cur.tutorialCompleted) &&
+                                (outcome.completedTutorialPagesCsv.isEmpty() ||
+                                    cur.completedTutorialPagesCsv == outcome.completedTutorialPagesCsv)
                         }
                     }
+                    prefsRepo.markCloudProfileRestoredForUid(uid)
+                }
 
-                    val existingHabitTitles = habits.value.map { it.title.trim().lowercase() }.toSet()
-                    bundle.habits.forEach { remote ->
-                        if (remote.title.trim().lowercase() !in existingHabitTitles) {
-                            dataRepo.addHabit(
+                // Profile & tutorial flags are now live in `preferences` — enter app IMMEDIATELY!
+                _initialCloudRestorePending.value = false
+
+                // =========================================================================
+                // PHASE 2 (FAST NON-BLOCKING BACKGROUND SYNC — ~200–400ms):
+                // Fetch the 9 subcollections in parallel, merge into Room in 1 atomic
+                // transaction, and push ONLY dirty/missing docs in 1 Firestore WriteBatch!
+                // =========================================================================
+                val collectionsRes = withTimeoutOrNull(8_000L) {
+                    cloudRepo.pullCollectionsOnly(
+                        preloadedProfile = remoteProfile,
+                        preferServer = true
+                    )
+                }
+                if (collectionsRes == null || collectionsRes.isFailure) {
+                    val errMsg = if (collectionsRes == null) {
+                        if (isBn) "ক্লাউড ডেটা সিঙ্ক সময় শেষ হয়েছে — ব্যাকগ্রাউন্ডে আবার চেষ্টা হবে।"
+                        else "Cloud data sync timed out — will retry automatically."
+                    } else {
+                        RuhZenaCloudRepository.friendlyErrorMessage(collectionsRes.exceptionOrNull(), isBn)
+                    }
+                    _cloudSyncStatus.update {
+                        it.copy(
+                            synced = false,
+                            syncing = false,
+                            errorMessage = errMsg
+                        )
+                    }
+                    return@launch
+                }
+
+                val bundle = collectionsRes.getOrThrow()
+
+                // Legacy fallback: if user had subcollection data before `onboardingCompleted` existed
+                if (remoteProfile != null && !preferences.value.onboardingCompleted) {
+                    val hasRemoteActivity = bundle.habits.isNotEmpty() ||
+                        bundle.journal.isNotEmpty() ||
+                        bundle.aiSessions.isNotEmpty() ||
+                        bundle.workouts.isNotEmpty() ||
+                        bundle.waterLogs.isNotEmpty() ||
+                        bundle.bookmarks.isNotEmpty() ||
+                        bundle.tasbihRecords.any { it.totalCount > 0 }
+                    if (hasRemoteActivity) {
+                        prefsRepo.applyCloudProfileRestore(remoteProfile, shouldMarkOnboardingDone = true)
+                        prefsRepo.markCloudProfileRestoredForUid(uid)
+                    }
+                }
+
+                // Merge ALL 9 pulled collections inside ONE atomic Room transaction
+                // (prevents 50+ separate Room Flow emissions / UI frame stutters!)
+                withContext(Dispatchers.IO) {
+                    dataRepo.runInTransaction {
+                        // Habits
+                        bundle.habits.forEach { remote ->
+                            dataRepo.mergeRestoredHabit(
                                 title = remote.title,
                                 category = remote.category,
-                                reminderEnabled = false,
-                                reminderTime = "08:00"
+                                currentStreak = remote.currentStreak,
+                                bestStreak = remote.bestStreak,
+                                lastCompletedDate = remote.lastCompletedDate,
+                                recoveryNote = remote.recoveryNote
                             )
                         }
-                    }
 
-                    val existingJournalKeys = journalEntries.value.map { "${it.dateKey}|${it.title.trim()}" }.toSet()
-                    bundle.journal.forEach { remote ->
-                        val key = "${remote.dateKey}|${remote.title.trim()}"
-                        if (key !in existingJournalKeys) {
-                            dataRepo.addJournalEntry(
-                                title = remote.title,
-                                content = remote.content,
-                                mood = remote.mood,
-                                achievement = remote.achievement
-                            )
-                        }
-                    }
-
-                    val existingBookmarkKeys = bookmarks.value.map { it.key }.toSet()
-                    bundle.bookmarks.forEach { remote ->
-                        val candidateKey = remote.id.removePrefix("bm_").ifBlank { "${remote.itemType}_${remote.surahNumber}_${remote.ayahNumber}" }
-                        if (candidateKey !in existingBookmarkKeys) {
-                            dataRepo.toggleBookmark(
-                                BookmarkEntity(
-                                    key = candidateKey,
-                                    itemType = remote.itemType,
+                        // Journal
+                        val existingJournalKeys = dataRepo.getAllJournalEntriesSnapshot()
+                            .map { "${it.dateKey}|${it.title.trim().lowercase()}" }
+                            .toMutableSet()
+                        bundle.journal.forEach { remote ->
+                            val key = "${remote.dateKey}|${remote.title.trim().lowercase()}"
+                            if (key !in existingJournalKeys) {
+                                existingJournalKeys.add(key)
+                                val restoredTs = RuhZenaCloudRepository.extractDocTimestampMs(
+                                    docId = remote.id,
+                                    fallbackServerMs = remote.createdAt?.toDate()?.time
+                                )
+                                dataRepo.insertRestoredJournalEntry(
                                     title = remote.title,
-                                    subtitle = remote.subtitle,
-                                    arabicText = remote.arabicText,
-                                    surahNumber = remote.surahNumber,
-                                    ayahNumber = remote.ayahNumber
-                                ),
-                                currentlySaved = false
+                                    content = remote.content,
+                                    mood = remote.mood,
+                                    achievement = remote.achievement,
+                                    dateKey = remote.dateKey,
+                                    timestamp = restoredTs
+                                )
+                            }
+                        }
+
+                        // Workouts
+                        val existingWorkoutKeys = dataRepo.getAllWorkoutsSnapshot()
+                            .map { "${it.dateKey}|${it.routineTitle.trim().lowercase()}|${it.durationMinutes}|${it.exercisesCompleted}" }
+                            .toMutableSet()
+                        bundle.workouts.forEach { remote ->
+                            val key = "${remote.dateKey}|${remote.routineTitle.trim().lowercase()}|${remote.durationMinutes}|${remote.exercisesCompleted}"
+                            if (key !in existingWorkoutKeys) {
+                                existingWorkoutKeys.add(key)
+                                val restoredTs = RuhZenaCloudRepository.extractDocTimestampMs(
+                                    docId = remote.id,
+                                    fallbackServerMs = remote.createdAt?.toDate()?.time
+                                )
+                                dataRepo.insertRestoredWorkoutLog(
+                                    routineTitle = remote.routineTitle,
+                                    exercisesCompleted = remote.exercisesCompleted,
+                                    durationMinutes = remote.durationMinutes,
+                                    estimatedCalories = remote.estimatedCalories,
+                                    dateKey = remote.dateKey,
+                                    timestamp = restoredTs
+                                )
+                            }
+                        }
+
+                        // Water Logs
+                        val existingWaterKeys = dataRepo.getAllWaterLogsSnapshot()
+                            .map { "${it.dateKey}|${it.amountMl}|${it.timestamp}" }
+                            .toMutableSet()
+                        bundle.waterLogs.forEach { remote ->
+                            val restoredTs = RuhZenaCloudRepository.extractDocTimestampMs(
+                                docId = remote.id,
+                                fallbackServerMs = remote.createdAt?.toDate()?.time
                             )
+                            val key = "${remote.dateKey}|${remote.amountMl}|$restoredTs"
+                            if (key !in existingWaterKeys) {
+                                existingWaterKeys.add(key)
+                                dataRepo.insertRestoredWaterLog(
+                                    amountMl = remote.amountMl,
+                                    dateKey = remote.dateKey,
+                                    timestamp = restoredTs
+                                )
+                            }
+                        }
+
+                        // Bookmarks
+                        val localBookmarks = dataRepo.getAllBookmarksSnapshot()
+                        val existingBookmarkKeys = localBookmarks.map { it.key }.toMutableSet()
+                        val existingBookmarkSigs = localBookmarks
+                            .map { "${it.itemType}|${it.surahNumber}|${it.ayahNumber}|${it.title.trim().lowercase()}" }
+                            .toMutableSet()
+                        bundle.bookmarks.forEach { remote ->
+                            val candidateKey = remote.id.removePrefix("bm_")
+                                .ifBlank { "${remote.itemType}_${remote.surahNumber}_${remote.ayahNumber}" }
+                            val sig = "${remote.itemType}|${remote.surahNumber}|${remote.ayahNumber}|${remote.title.trim().lowercase()}"
+                            if (candidateKey !in existingBookmarkKeys && sig !in existingBookmarkSigs) {
+                                existingBookmarkKeys.add(candidateKey)
+                                existingBookmarkSigs.add(sig)
+                                dataRepo.toggleBookmark(
+                                    BookmarkEntity(
+                                        key = candidateKey,
+                                        itemType = remote.itemType,
+                                        title = remote.title,
+                                        subtitle = remote.subtitle,
+                                        arabicText = remote.arabicText,
+                                        surahNumber = remote.surahNumber,
+                                        ayahNumber = remote.ayahNumber
+                                    ),
+                                    currentlySaved = false
+                                )
+                            }
+                        }
+
+                        // AI Chat Sessions
+                        val localSessionsMap = dataRepo.getAiChatSessionsSnapshot().associateBy { it.id }
+                        val recoveredSessions = bundle.aiSessions.mapNotNull { remote ->
+                            val sid = remote.sessionId.ifBlank { return@mapNotNull null }
+                            val local = localSessionsMap[sid]
+                            if (local == null || remote.updatedAtMs > local.updatedAt) {
+                                AiChatSessionEntity(
+                                    id = sid,
+                                    title = remote.title.ifBlank { "New Chat" },
+                                    previewText = remote.preview,
+                                    createdAt = remote.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                    updatedAt = remote.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                    isPinned = remote.isPinned,
+                                    isTitleAiGenerated = remote.isTitleAiGenerated
+                                )
+                            } else null
+                        }
+                        if (recoveredSessions.isNotEmpty()) {
+                            dataRepo.insertAiChatSessions(recoveredSessions)
+                        }
+
+                        // AI Messages
+                        val localMsgs = dataRepo.getAllAiMessagesSnapshot()
+                        val existingMsgSigs = localMsgs.map { "${it.sessionId}|${it.role.uppercase()}|${it.timestamp}|${it.content.take(60)}" }.toHashSet()
+                        val recoveredMessages = bundle.aiMessages.mapNotNull { remote ->
+                            val role = if (remote.role.equals("assistant", ignoreCase = true)) "ASSISTANT" else "USER"
+                            val sig = "${remote.sessionId}|$role|${remote.timestampMs}|${remote.text.take(60)}"
+                            if (sig in existingMsgSigs) return@mapNotNull null
+                            existingMsgSigs.add(sig)
+                            AiMessageEntity(
+                                sessionId = remote.sessionId.ifBlank { "unified" },
+                                mode = if (remote.mode.equals("SCHOLAR", ignoreCase = true)) "EXPERT" else "COMPANION",
+                                role = role,
+                                content = remote.text,
+                                timestamp = remote.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                            )
+                        }
+                        if (recoveredMessages.isNotEmpty()) {
+                            dataRepo.insertAiMessages(recoveredMessages)
+                        }
+
+                        // AI Memories
+                        val existingMems = dataRepo.getAllAiMemoriesSnapshot()
+                            .map { "${it.category.uppercase()}|${it.content.trim().lowercase()}" }.toSet()
+                        bundle.aiMemories.forEach { remote ->
+                            val key = "${remote.category.uppercase()}|${remote.factValue.trim().lowercase()}"
+                            if (key !in existingMems && remote.factValue.isNotBlank()) {
+                                dataRepo.saveAiMemory(
+                                    AiMemoryEntity(
+                                        category = remote.category.uppercase(),
+                                        content = remote.factValue,
+                                        sourcePrompt = remote.factKey,
+                                        isApproved = true,
+                                        isActive = remote.importance >= 2
+                                    )
+                                )
+                            }
+                        }
+
+                        // Tasbih Records
+                        val localTasbihMap = dataRepo.getTasbihRecordsSnapshot().associateBy { it.presetId }
+                        bundle.tasbihRecords.forEach { remote ->
+                            val pid = remote.presetId.ifBlank { return@forEach }
+                            val local = localTasbihMap[pid]
+                            if (local == null || remote.totalCount > local.totalCount || remote.completedCycles > local.completedCycles) {
+                                dataRepo.upsertTasbihRecord(
+                                    TasbihRecordEntity(
+                                        presetId = pid,
+                                        titleEn = remote.titleEn.ifBlank { local?.titleEn ?: "Dhikr" },
+                                        titleBn = remote.titleBn.ifBlank { local?.titleBn ?: "" },
+                                        arabicText = remote.arabicText.ifBlank { local?.arabicText ?: "" },
+                                        targetCount = remote.targetCount.coerceAtLeast(1),
+                                        currentCount = maxOf(remote.currentCount, local?.currentCount ?: 0),
+                                        totalCount = maxOf(remote.totalCount, local?.totalCount ?: 0),
+                                        completedCycles = maxOf(remote.completedCycles, local?.completedCycles ?: 0),
+                                        lastDateKey = remote.lastDateKey.ifBlank { local?.lastDateKey ?: "" },
+                                        updatedAt = System.currentTimeMillis(),
+                                        needsSync = false
+                                    )
+                                )
+                            }
                         }
                     }
                 }
 
-                // 2. Push current local profile & user-authored collections to Firestore
-                val profileResult = cloudRepo.upsertUserProfile(
-                    prefs = preferences.value,
-                    displayNameOverride = activeCloudDisplayName,
-                    emailOverride = activeCloudEmail
-                )
-                habits.value.take(30).forEach { cloudRepo.upsertHabit(it) }
-                journalEntries.value.take(30).forEach { cloudRepo.saveJournalEntry(it) }
-                recentWorkouts.value.take(20).forEach { cloudRepo.saveWorkoutLog(it) }
-                waterLogsToday.value.take(20).forEach { cloudRepo.saveWaterLog(it) }
-                bookmarks.value.take(40).forEach { cloudRepo.saveBookmark(it) }
+                // After restoring historical AI chats from Google Cloud, ensure the user lands on
+                // a fresh New Chat (never auto-opening an old restored chat); old chats stay in the drawer.
+                val restoredSessionIds = bundle.aiSessions.map { it.sessionId }.toSet()
+                if (_activeAiSessionId.value in restoredSessionIds || _activeAiSessionId.value == "unified") {
+                    startNewAiChatSession()
+                }
 
-                if (profileResult.isSuccess) {
-                    val totalCount = habits.value.size + journalEntries.value.size +
-                        recentWorkouts.value.size + bookmarks.value.size
+                // =========================================================================
+                // PHASE 3 (DIFF-ONLY WRITEBATCH BACKUP — 0 writes if already in sync!):
+                // Only write profile if changed, and commit dirty/new records via WriteBatch.
+                // =========================================================================
+                val freshPrefs = prefsRepo.preferencesFlow.first()
+                if (cloudRepo.profileNeedsCloudUpdate(
+                        remote = remoteProfile,
+                        prefs = freshPrefs,
+                        displayNameOverride = activeCloudDisplayName,
+                        emailOverride = activeCloudEmail
+                    )
+                ) {
+                    val profilePush = cloudRepo.upsertUserProfile(
+                        prefs = freshPrefs,
+                        displayNameOverride = activeCloudDisplayName,
+                        emailOverride = activeCloudEmail
+                    )
+                    if (profilePush.isFailure) {
+                        _cloudSyncStatus.update {
+                            it.copy(
+                                synced = false,
+                                syncing = false,
+                                errorMessage = RuhZenaCloudRepository.friendlyErrorMessage(profilePush.exceptionOrNull(), isBn)
+                            )
+                        }
+                        return@launch
+                    }
+                }
+
+                val localHabits = withContext(Dispatchers.IO) { dataRepo.getAllHabitsSnapshot() }
+                val localJournal = withContext(Dispatchers.IO) { dataRepo.getAllJournalEntriesSnapshot() }
+                val localWorkouts = withContext(Dispatchers.IO) { dataRepo.getAllWorkoutsSnapshot() }
+                val localWaterLogs = withContext(Dispatchers.IO) { dataRepo.getAllWaterLogsSnapshot() }
+                val localBookmarks = withContext(Dispatchers.IO) { dataRepo.getAllBookmarksSnapshot() }
+                val allAiSessions = withContext(Dispatchers.IO) { dataRepo.getAiChatSessionsSnapshot() }
+                val allAiMessages = withContext(Dispatchers.IO) { dataRepo.getAllAiMessagesSnapshot() }
+                val allAiMemories = withContext(Dispatchers.IO) { dataRepo.getAllAiMemoriesSnapshot() }
+                val allTasbih = withContext(Dispatchers.IO) { dataRepo.getTasbihRecordsSnapshot() }
+
+                val batchRes = cloudRepo.pushDirtyRecordsBatch(
+                    remoteBundle = bundle,
+                    localHabits = localHabits,
+                    localJournal = localJournal,
+                    localWorkouts = localWorkouts,
+                    localWaterLogs = localWaterLogs,
+                    localBookmarks = localBookmarks,
+                    localAiSessions = allAiSessions,
+                    localAiMessages = allAiMessages,
+                    localAiMemories = allAiMemories,
+                    localTasbih = allTasbih
+                )
+
+                val syncedNowMs = System.currentTimeMillis()
+                val syncedTasbihIds = batchRes.getOrNull()?.second.orEmpty()
+
+                withContext(Dispatchers.IO) {
+                    dataRepo.runInTransaction {
+                        syncedTasbihIds.forEach { pid -> dataRepo.markTasbihSynced(pid) }
+                        val existingState = dataRepo.getGlobalSyncState()
+                        dataRepo.saveGlobalSyncState(
+                            SyncStateEntity(
+                                key = "GLOBAL_OFFLINE_SYNC",
+                                lastStableSyncEpochMs = syncedNowMs,
+                                quranSurahsSyncedCount = existingState?.quranSurahsSyncedCount ?: 114,
+                                duaRecordsCount = existingState?.duaRecordsCount ?: IslamicContentData.duaList.size,
+                                tasbihRecordsCount = allTasbih.size,
+                                aiSessionsSyncedCount = allAiSessions.size,
+                                lastStatusNote = if (batchRes.isSuccess) "CLOUD_SYNCED" else "CLOUD_PARTIAL"
+                            )
+                        )
+                    }
+                }
+
+                val summaryParts = buildList {
+                    add(if (isBn) "প্রোফাইল ও টিউটোরিয়াল" else "Profile & tutorials")
+                    if (localHabits.isNotEmpty()) add(if (isBn) "${localHabits.size} অভ্যাস" else "${localHabits.size} habits")
+                    if (localJournal.isNotEmpty()) add(if (isBn) "${localJournal.size} জার্নাল" else "${localJournal.size} journals")
+                    if (localWorkouts.isNotEmpty()) add(if (isBn) "${localWorkouts.size} ওয়ার্কআউট" else "${localWorkouts.size} workouts")
+                    if (localWaterLogs.isNotEmpty()) add(if (isBn) "${localWaterLogs.size} পানি লগ" else "${localWaterLogs.size} water logs")
+                    if (localBookmarks.isNotEmpty()) add(if (isBn) "${localBookmarks.size} বুকমার্ক" else "${localBookmarks.size} bookmarks")
+                    if (allAiSessions.isNotEmpty()) add(if (isBn) "${allAiSessions.size} এআই চ্যাট" else "${allAiSessions.size} AI chats")
+                    val activeTasbih = allTasbih.count { it.totalCount > 0 }
+                    if (activeTasbih > 0) add(if (isBn) "$activeTasbih তাসবিহ" else "$activeTasbih Tasbih")
+                }
+
+                if (batchRes.isSuccess) {
                     _cloudSyncStatus.value = CloudSyncStatus(
                         synced = true,
                         syncing = false,
-                        lastSyncedEpochMs = System.currentTimeMillis(),
-                        syncedCountsSummary = "$totalCount records synced",
+                        lastSyncedEpochMs = syncedNowMs,
+                        syncedCountsSummary = summaryParts.joinToString(" • "),
                         errorMessage = null
                     )
                 } else {
-                    _cloudSyncStatus.update {
-                        it.copy(
-                            syncing = false,
-                            errorMessage = profileResult.exceptionOrNull()?.message ?: "Cloud sync paused — will retry when online."
-                        )
-                    }
+                    _cloudSyncStatus.value = CloudSyncStatus(
+                        synced = false,
+                        syncing = false,
+                        lastSyncedEpochMs = syncedNowMs,
+                        syncedCountsSummary = summaryParts.joinToString(" • "),
+                        errorMessage = RuhZenaCloudRepository.friendlyErrorMessage(batchRes.exceptionOrNull(), isBn)
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -423,37 +1057,63 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                 Log.e(VM_TAG, "Cloud sync failed for uid=$uid", e)
                 _cloudSyncStatus.update {
                     it.copy(
+                        synced = false,
                         syncing = false,
-                        errorMessage = "Cloud sync paused — local data is safe."
+                        errorMessage = RuhZenaCloudRepository.friendlyErrorMessage(e, isBn)
+                    )
+                }
+            } finally {
+                _initialCloudRestorePending.value = false
+            }
+        }
+    }
+
+    private fun mirrorProfileToCloud(immediate: Boolean = false) {
+        if (activeCloudUid == null) return
+        profileMirrorJob?.cancel()
+        profileMirrorJob = viewModelScope.launch {
+            if (!immediate) delay(1_200L)
+            val latestPrefs = prefsRepo.preferencesFlow.first()
+            val res = cloudRepo.upsertUserProfile(
+                prefs = latestPrefs,
+                displayNameOverride = activeCloudDisplayName,
+                emailOverride = activeCloudEmail
+            )
+            if (res.isSuccess) {
+                _cloudSyncStatus.update { cur ->
+                    cur.copy(
+                        synced = true,
+                        lastSyncedEpochMs = System.currentTimeMillis(),
+                        errorMessage = null
                     )
                 }
             }
         }
     }
 
-    private fun mirrorProfileToCloud() {
-        if (activeCloudUid == null) return
-        viewModelScope.launch {
-            cloudRepo.upsertUserProfile(
-                prefs = preferences.value,
-                displayNameOverride = activeCloudDisplayName,
-                emailOverride = activeCloudEmail
-            )
-        }
-    }
-
     // Language, Theme, Country & Onboarding
     fun setLanguage(language: AppLanguage) = viewModelScope.launch {
         prefsRepo.setLanguage(language)
+        val isBn = language == AppLanguage.BANGLA
+        RuhZenaNotificationHelper.createChannels(app, isBn = isBn)
+        ReminderScheduler.syncSchedules(app, preferences.value.copy(language = language))
+        RuhZenaWidgetUpdater.updateAll(app)
+        mirrorProfileToCloud()
+    }
+
+    fun setAiResponseLanguage(languageCode: String) = viewModelScope.launch {
+        prefsRepo.setAiResponseLanguage(languageCode)
         mirrorProfileToCloud()
     }
 
     fun setThemeMode(themeMode: String) = viewModelScope.launch {
         prefsRepo.setThemeMode(themeMode)
+        mirrorProfileToCloud()
     }
 
     fun setCountry(country: CountryPreset, updateLocationDefaults: Boolean = true) = viewModelScope.launch {
         prefsRepo.setCountry(country, updateLocationDefaults)
+        mirrorProfileToCloud()
     }
 
     fun setUiFontScale(scale: Float) = viewModelScope.launch {
@@ -466,6 +1126,7 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun setAsrJuristicMethod(method: String) = viewModelScope.launch {
         prefsRepo.setAsrJuristicMethod(method)
+        mirrorProfileToCloud()
     }
 
     fun setHijriOffsetDays(offset: Int) = viewModelScope.launch {
@@ -474,6 +1135,7 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun setRamadanModeEnabled(enabled: Boolean) = viewModelScope.launch {
         prefsRepo.setRamadanModeEnabled(enabled)
+        ReminderScheduler.syncSchedules(app, preferences.value.copy(ramadanModeEnabled = enabled))
         RuhZenaWidgetUpdater.updateAll(app)
     }
 
@@ -522,20 +1184,180 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         prefsRepo.setLearningAllAccess(isExperienced)
     }
 
-    fun speakArabic(itemId: String, arabicText: String, fallbackPronunciation: String = "") {
-        speechPlayer.toggleSpeakArabic(itemId, arabicText, fallbackPronunciation)
+    fun setEducationMode(mode: EducationMode) = viewModelScope.launch {
+        val isExp = mode == EducationMode.EXPERIENCED
+        prefsRepo.selectLearningTrack(if (isExp) "EXPERIENCED" else "BEGINNER")
+        prefsRepo.setLearningAllAccess(isExp)
+    }
+
+    fun recordEducationLessonOpened(lessonId: String) = viewModelScope.launch {
+        dataRepo.recordEducationLessonOpened(lessonId)
+        prefsRepo.setEducationLastLessonId(lessonId)
+    }
+
+    fun updateEducationLessonCompletion(lessonId: String, completed: Boolean, estimatedMinutes: Int) = viewModelScope.launch {
+        dataRepo.updateEducationLessonCompletion(lessonId, completed, estimatedMinutes)
+    }
+
+    fun toggleEducationLessonBookmark(lessonId: String) = viewModelScope.launch {
+        dataRepo.toggleEducationLessonBookmark(lessonId)
+    }
+
+    fun toggleEducationLessonOfflineSaved(lessonId: String) = viewModelScope.launch {
+        dataRepo.toggleEducationLessonOfflineSaved(lessonId)
+    }
+
+    fun saveEducationLessonNote(lessonId: String, note: String) = viewModelScope.launch {
+        dataRepo.saveEducationLessonNote(lessonId, note)
+    }
+
+    fun recordEducationExamAttempt(request: ActiveExamRequest, result: ExamSubmissionResult) = viewModelScope.launch {
+        dataRepo.recordEducationExamAttempt(
+            examId = request.examId,
+            examType = request.examType,
+            levelNumber = request.levelNumber,
+            moduleId = request.moduleId,
+            scorePercent = result.scorePercent,
+            passed = result.passed,
+            totalQuestions = result.totalQuestions,
+            correctCount = result.correctCount,
+            weakTopicIds = result.weakTopicTags,
+            linkedLessonId = request.linkedLessonId
+        )
+    }
+
+    fun recordEducationDailyChallenge(correct: Boolean, topicTag: String) = viewModelScope.launch {
+        dataRepo.recordEducationExamAttempt(
+            examId = "daily_challenge_${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}",
+            examType = "DAILY_CHALLENGE",
+            levelNumber = 0,
+            moduleId = "",
+            scorePercent = if (correct) 100 else 0,
+            passed = correct,
+            totalQuestions = 1,
+            correctCount = if (correct) 1 else 0,
+            weakTopicIds = if (correct) emptyList() else listOf(topicTag),
+            linkedLessonId = null
+        )
+    }
+
+    fun toggleArabicWordBookmark(wordId: String) = viewModelScope.launch {
+        dataRepo.toggleArabicWordBookmark(wordId)
+    }
+
+    fun markArabicWordReviewed(wordId: String, mastered: Boolean? = null) = viewModelScope.launch {
+        dataRepo.markArabicWordReviewed(wordId, mastered)
+    }
+
+    fun recordArabicWritingPractice(itemKey: String, coverageScore: Int, mastered: Boolean) = viewModelScope.launch {
+        dataRepo.recordArabicWritingPractice(itemKey, coverageScore, mastered)
+    }
+
+    fun saveEducationSearchQuery(query: String) = viewModelScope.launch {
+        dataRepo.saveEducationSearchQuery(query)
+    }
+
+    fun deleteEducationSearchQuery(query: String) = viewModelScope.launch {
+        dataRepo.deleteEducationSearchQuery(query)
+    }
+
+    fun clearEducationSearchHistory() = viewModelScope.launch {
+        dataRepo.clearEducationSearchHistory()
+    }
+
+    fun setEducationDailyGoalMinutes(minutes: Int) = viewModelScope.launch {
+        prefsRepo.setEducationDailyGoalMinutes(minutes)
+    }
+
+    fun setEducationPassingThreshold(percent: Int) = viewModelScope.launch {
+        prefsRepo.setEducationPassingThreshold(percent)
+    }
+
+    fun setEducationTextScale(scale: Float) = viewModelScope.launch {
+        prefsRepo.setEducationTextScale(scale)
+    }
+
+    fun setEducationLessonRemindersEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateReminderSettings(lesson = enabled)
+        ReminderScheduler.syncSchedules(app, preferences.value.copy(lessonRemindersEnabled = enabled))
+    }
+
+    fun setEducationReminderSchedule(hour: Int, minute: Int) = viewModelScope.launch {
+        prefsRepo.setEducationReminderSchedule(hour, minute)
+        if (preferences.value.lessonRemindersEnabled) {
+            ReminderScheduler.syncSchedules(
+                app,
+                preferences.value.copy(educationReminderHour = hour, educationReminderMinute = minute)
+            )
+        }
+    }
+
+    fun speakArabic(itemId: String, arabicText: String, fallbackPronunciation: String = "", slow: Boolean = false) {
+        val reciter = SurahCatalog.reciters.firstOrNull { it.id == preferences.value.selectedReciterId }
+            ?: SurahCatalog.reciters.first()
+        audioController.playRealHumanArabic(
+            trackId = itemId,
+            title = fallbackPronunciation.take(40),
+            arabicText = arabicText,
+            fallbackPronunciation = fallbackPronunciation,
+            reciter = reciter,
+            slow = slow
+        )
     }
 
     fun speakLocalized(itemId: String, text: String) {
-        speechPlayer.toggleSpeakLocalized(itemId, text, preferences.value.language == AppLanguage.BANGLA)
+        val lang = preferences.value.language
+        speechPlayer.toggleSpeakLocalized(
+            itemId = itemId,
+            text = text,
+            isBangla = lang == AppLanguage.BANGLA,
+            languageCode = lang.code
+        )
     }
 
     fun speakAiReply(itemId: String, markdownText: String) {
-        speechPlayer.toggleSpeakAiReply(itemId, markdownText, preferences.value.language == AppLanguage.BANGLA)
+        speechPlayer.toggleSpeakAiReply(
+            itemId = itemId,
+            markdownText = markdownText,
+            isBangla = preferences.value.language == AppLanguage.BANGLA,
+            preferredLanguageCode = preferences.value.aiResponseLanguage
+        )
+    }
+
+    fun speakAiSmartSummary(itemId: String, markdownText: String) {
+        speechPlayer.toggleSpeakAiSmartSummary(
+            itemId = itemId,
+            markdownText = markdownText,
+            isBangla = preferences.value.language == AppLanguage.BANGLA,
+            preferredLanguageCode = preferences.value.aiResponseLanguage
+        )
+    }
+
+    fun setAiAutoReadReplies(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setAiAutoReadReplies(enabled)
+    }
+
+    fun setTtsSpeechSpeed(speed: Float) = viewModelScope.launch {
+        val clamped = speed.coerceIn(0.75f, 1.35f)
+        speechPlayer.speechSpeedMultiplier = clamped
+        prefsRepo.setTtsSpeechSpeed(clamped)
     }
 
     fun stopSpeech() {
         speechPlayer.stop()
+    }
+
+    /**
+     * Enforces foreground-only playback for all non-Quran audio (TTS, voice previews,
+     * Adhan previews). Only Quran recitation playback stays active in the background.
+     */
+    fun stopNonQuranAudioOnBackground() {
+        speechPlayer.stop()
+        com.example.ruhzena.media.FullAdhanAudioManager.stopPreviewIfActive(app)
+    }
+
+    fun toggleSpeechPauseResume() {
+        speechPlayer.togglePauseResume()
     }
 
     fun setKidsModeEnabled(enabled: Boolean) = viewModelScope.launch {
@@ -545,23 +1367,20 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     fun detectCountryViaGps(onResult: (CountryPreset?, LocationFetchResult) -> Unit) = viewModelScope.launch {
         val locRes = LocationHelper.fetchCurrentOrLastLocation(app)
         if (locRes is LocationFetchResult.Success) {
-            val matched = CountryCatalog.findByLocationLabel(locRes.location.name)
-                ?: CountryPreset(
-                    code = "GPS",
-                    nameEn = locRes.location.name.substringAfterLast(",").trim().ifBlank { locRes.location.name },
-                    defaultCity = locRes.location.name,
-                    latitude = locRes.location.latitude,
-                    longitude = locRes.location.longitude,
-                    timeZoneId = locRes.location.timeZoneId,
-                    defaultMethodId = "MWL"
-                )
+            lastGpsElevationMeters = locRes.location.altitudeMeters
+            val matched = CountryCatalog.findByCode(locRes.location.countryCode)
+                ?: CountryCatalog.findByLocationLabel(locRes.location.name)
+                ?: CountryCatalog.findByCoordinates(locRes.location.latitude, locRes.location.longitude)
             prefsRepo.setCountry(matched, updateLocationDefaults = false)
+            prefsRepo.setPrayerCalcMethod(PrayerCalcMethod.fromId(matched.defaultMethodId).id)
+            prefsRepo.setAsrJuristicMethod(matched.defaultAsrSchool)
             prefsRepo.setLocation(
                 locRes.location.name,
                 locRes.location.latitude,
                 locRes.location.longitude,
                 locRes.location.timeZoneId
             )
+            mirrorProfileToCloud()
             onResult(matched, locRes)
         } else {
             onResult(null, locRes)
@@ -580,8 +1399,118 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         prefsRepo.setMotivationBannerDismissed(dismissed)
     }
 
+    fun setQuickJumpSlots(shortcuts: List<com.example.ruhzena.ui.components.PortalQuickLaunch>) = viewModelScope.launch {
+        prefsRepo.setQuickJumpSlotsCsv(com.example.ruhzena.ui.components.PortalQuickLaunch.toCsv(shortcuts))
+    }
+
+    private fun pushTutorialProgressImmediately() {
+        if (activeCloudUid == null) return
+        viewModelScope.launch {
+            val latestPrefs = prefsRepo.preferencesFlow.first()
+            val firstTry = cloudRepo.updateTutorialProgress(
+                prefs = latestPrefs,
+                displayNameOverride = activeCloudDisplayName,
+                emailOverride = activeCloudEmail
+            )
+            if (firstTry.isFailure) {
+                delay(1_500L)
+                if (activeCloudUid != null) {
+                    val refreshed = prefsRepo.preferencesFlow.first()
+                    cloudRepo.updateTutorialProgress(
+                        prefs = refreshed,
+                        displayNameOverride = activeCloudDisplayName,
+                        emailOverride = activeCloudEmail
+                    )
+                }
+            }
+        }
+    }
+
+    fun setTutorialCompleted(completed: Boolean) = viewModelScope.launch {
+        prefsRepo.setTutorialCompleted(completed)
+        pushTutorialProgressImmediately()
+    }
+
+    fun markTutorialPageCompleted(pageId: String) = viewModelScope.launch {
+        prefsRepo.markTutorialPageCompleted(pageId)
+        pushTutorialProgressImmediately()
+    }
+
+    fun resetAllTutorials() = viewModelScope.launch {
+        prefsRepo.resetAllTutorials()
+        pushTutorialProgressImmediately()
+    }
+
+    fun setAdhanMuezzinId(muezzinId: String) = viewModelScope.launch {
+        prefsRepo.setAdhanMuezzinId(muezzinId)
+        com.example.ruhzena.media.FullAdhanAudioManager.prefetchFullAdhan(app, muezzinId)
+    }
+
+    val activeTtsEngine: StateFlow<com.example.ruhzena.media.ActiveTtsEngine> get() = speechPlayer.activeTtsEngine
+    val ttsEngineNotice: StateFlow<String?> get() = speechPlayer.ttsEngineNotice
+    val loadingSpeechItemId: StateFlow<String?> get() = speechPlayer.loadingItemId
+
+    fun setSpeechVoiceStyle(style: String) = viewModelScope.launch {
+        speechPlayer.preferredVoiceStyle = style
+        prefsRepo.setSpeechVoiceStyle(style)
+    }
+
+    fun setTtsEngineMode(mode: String) = viewModelScope.launch {
+        speechPlayer.stop()
+        speechPlayer.ttsEngineMode = mode
+        prefsRepo.setTtsEngineMode(mode)
+    }
+
+    fun selectOnlineNeuralVoice(voiceId: String) = viewModelScope.launch {
+        val clean = voiceId.trim().ifBlank { com.example.ruhzena.media.neural.OnlineNeuralVoiceCatalog.AUTO_VOICE_ID }
+        speechPlayer.selectedOnlineVoiceId = clean
+        prefsRepo.setOnlineTtsVoiceId(clean)
+    }
+
+    fun previewOnlineNeuralVoice(voiceId: String) {
+        speechPlayer.previewOnlineNeuralVoice(voiceId)
+    }
+
+    fun selectKokoroVoice(voiceId: String) = viewModelScope.launch {
+        val clean = voiceId.trim().ifBlank { com.example.ruhzena.media.kokoro.KokoroVoiceCatalog.AUTO_VOICE_ID }
+        speechPlayer.selectedKokoroVoiceId = clean
+        prefsRepo.setKokoroVoiceId(clean)
+        // If Kokoro is already installed and the chosen voice isn't on disk yet, fetch its 510KB style file immediately
+        val effective = com.example.ruhzena.media.kokoro.KokoroVoiceCatalog.resolveEffectiveVoiceId(
+            selectedVoiceId = clean,
+            characterGender = preferences.value.characterGender,
+            legacySpeechVoiceStyle = preferences.value.speechVoiceStyle
+        )
+        if (speechPlayer.kokoroModelManager.isReady() && !speechPlayer.kokoroModelManager.isVoiceInstalled(effective)) {
+            speechPlayer.kokoroModelManager.ensureVoiceInstalled(effective)
+        }
+    }
+
+    fun previewKokoroVoice(voiceId: String) {
+        speechPlayer.previewKokoroVoice(voiceId)
+    }
+
+    fun downloadKokoroModel() {
+        val effective = com.example.ruhzena.media.kokoro.KokoroVoiceCatalog.resolveEffectiveVoiceId(
+            selectedVoiceId = preferences.value.kokoroVoiceId,
+            characterGender = preferences.value.characterGender,
+            legacySpeechVoiceStyle = preferences.value.speechVoiceStyle
+        )
+        speechPlayer.kokoroModelManager.startDownload(extraVoiceIds = setOf(effective))
+    }
+
+    fun cancelKokoroDownload() {
+        speechPlayer.kokoroModelManager.cancelDownload()
+    }
+
+    fun uninstallKokoroModel() = viewModelScope.launch {
+        speechPlayer.stop()
+        speechPlayer.kokoroModelManager.uninstallModel()
+    }
+
     fun completeOnboarding() = viewModelScope.launch {
         prefsRepo.completeOnboarding()
+        mirrorProfileToCloud(immediate = true)
     }
 
     fun saveOnboardingProfile(
@@ -606,6 +1535,7 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
             equipment = equipment,
             limitation = limitation
         )
+        mirrorProfileToCloud(immediate = true)
     }
 
     // Quran Reader, Explanations & Audio
@@ -659,25 +1589,50 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         mirrorProfileToCloud()
     }
 
-    fun downloadAllSurahsOffline() = viewModelScope.launch {
-        if (_quranState.value.isDownloadingAll) return@launch
-        _quranState.update { it.copy(isDownloadingAll = true, downloadProgressCount = 0) }
-        quranRepo.downloadAllMissingSurahs(isOnline.value) { done, _ ->
-            _quranState.update { it.copy(downloadProgressCount = done) }
+    private fun activeReciter(): QuranReciter =
+        SurahCatalog.reciters.firstOrNull { it.id == preferences.value.selectedReciterId }
+            ?: SurahCatalog.reciters.first()
+
+    fun downloadAllSurahsOffline() {
+        viewModelScope.launch {
+            if (!_quranState.value.isDownloadingAll) {
+                _quranState.update { it.copy(isDownloadingAll = true, downloadProgressCount = 0) }
+                quranRepo.downloadAllMissingSurahs(isOnline.value) { done, _ ->
+                    _quranState.update { it.copy(downloadProgressCount = done) }
+                }
+                _quranState.update { it.copy(isDownloadingAll = false) }
+                loadSurah(_quranState.value.selectedSurahNumber)
+            }
         }
-        _quranState.update { it.copy(isDownloadingAll = false) }
-        loadSurah(_quranState.value.selectedSurahNumber)
+        downloadAllSurahsAudioOffline()
+    }
+
+    fun downloadSurahAudioOffline(surahNumber: Int) {
+        audioController.downloadSurahAudioOffline(surahNumber, activeReciter())
+    }
+
+    fun downloadAllSurahsAudioOffline() {
+        audioController.downloadAllSurahsAudioOffline(activeReciter(), SurahCatalog.reciters)
+    }
+
+    fun downloadAllDuasAndAdhkarAudioOffline() {
+        audioController.downloadAllDuasAndAdhkarAudioOffline(activeReciter())
+    }
+
+    fun cancelOfflineAudioDownload() {
+        audioController.cancelOfflineAudioDownload()
     }
 
     fun selectReciter(reciter: QuranReciter) = viewModelScope.launch {
         prefsRepo.setSelectedReciter(reciter.id)
         audioController.switchReciter(reciter)
+        audioController.refreshOfflineAudioInventory(reciter)
     }
 
     fun playSurahAudio(surahNumber: Int, startAyah: Int = 1) {
         val reciter = SurahCatalog.reciters.firstOrNull { it.id == preferences.value.selectedReciterId }
             ?: SurahCatalog.reciters.first()
-        audioController.playSurah(surahNumber, startAyah, reciter)
+        audioController.playOrToggleSurahAyah(surahNumber, startAyah, reciter)
     }
 
     fun playHifzRangeAudio(
@@ -736,11 +1691,18 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     // Prayer, City Search & Location
     fun selectCityPreset(name: String, lat: Double, lon: Double, timeZoneId: String) = viewModelScope.launch {
+        lastGpsElevationMeters = 0.0
+        val matchedCountry = CountryCatalog.findByLocationLabel(name)
+            ?: CountryCatalog.findByCoordinates(lat, lon)
+        prefsRepo.setPrayerCalcMethod(PrayerCalcMethod.fromId(matchedCountry.defaultMethodId).id)
+        prefsRepo.setAsrJuristicMethod(matchedCountry.defaultAsrSchool)
         prefsRepo.setLocation(name, lat, lon, timeZoneId)
+        mirrorProfileToCloud()
     }
 
     fun selectCalcMethod(method: PrayerCalcMethod) = viewModelScope.launch {
         prefsRepo.setPrayerCalcMethod(method.id)
+        mirrorProfileToCloud()
     }
 
     fun searchCities(query: String) = viewModelScope.launch {
@@ -757,25 +1719,48 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     fun refreshGpsLocation(onResult: (LocationFetchResult) -> Unit) = viewModelScope.launch {
         val result = LocationHelper.fetchCurrentOrLastLocation(app)
         if (result is LocationFetchResult.Success) {
+            lastGpsElevationMeters = result.location.altitudeMeters
+            val matchedCountry = CountryCatalog.findByCode(result.location.countryCode)
+                ?: CountryCatalog.findByLocationLabel(result.location.name)
+                ?: CountryCatalog.findByCoordinates(result.location.latitude, result.location.longitude)
+            prefsRepo.setCountry(matchedCountry, updateLocationDefaults = false)
+            prefsRepo.setPrayerCalcMethod(PrayerCalcMethod.fromId(matchedCountry.defaultMethodId).id)
+            prefsRepo.setAsrJuristicMethod(matchedCountry.defaultAsrSchool)
             prefsRepo.setLocation(
                 result.location.name,
                 result.location.latitude,
                 result.location.longitude,
                 result.location.timeZoneId
             )
+            mirrorProfileToCloud()
         }
         onResult(result)
     }
 
-    // Tasbih
-    fun incrementTasbih(target: Int) = viewModelScope.launch {
+    // Tasbih (persisted in DataStore + Room tasbih_records + Firestore cloud sync)
+    fun incrementTasbih(target: Int, presetId: String = "subhanallah") = viewModelScope.launch {
         val next = _tasbihCurrentCount.value + 1
         val completed = next >= target
         _tasbihCurrentCount.value = if (completed) 0 else next
         prefsRepo.recordTasbihTap(completedSession = completed)
+        val preset = IslamicContentData.tasbihPresets.firstOrNull { it.id == presetId }
+            ?: IslamicContentData.tasbihPresets.first()
+        val updatedRecord = dataRepo.recordTasbihTapInRoom(
+            presetId = preset.id,
+            titleEn = preset.titleEn,
+            titleBn = preset.titleBn,
+            arabicText = preset.arabicText,
+            targetCount = target.coerceAtLeast(1),
+            completedCycle = completed
+        )
         RuhZenaWidgetUpdater.updateAll(app)
         if (completed || next % 10 == 0) {
             mirrorProfileToCloud()
+            if (activeCloudUid != null) {
+                if (cloudRepo.upsertTasbihRecord(updatedRecord).isSuccess) {
+                    dataRepo.markTasbihSynced(updatedRecord.presetId)
+                }
+            }
         }
     }
 
@@ -800,6 +1785,47 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun setResearchOnline(enabled: Boolean) {
         _aiUiState.update { it.copy(researchOnlineEnabled = enabled) }
+    }
+
+    fun toggleDeepResearchMode() {
+        _aiUiState.update { it.copy(deepResearchEnabled = !it.deepResearchEnabled) }
+    }
+
+    fun stopAiGeneration() {
+        val job = activeAiJob ?: return
+        val partial = _aiUiState.value.streamingText.trim()
+        val sessionId = _activeAiSessionId.value
+        val personality = _aiUiState.value.personality
+        job.cancel()
+        activeAiJob = null
+        _aiUiState.update {
+            it.copy(
+                isThinking = false,
+                statusHint = "",
+                streamingText = ""
+            )
+        }
+        if (partial.length >= 24) {
+            viewModelScope.launch {
+                val msg = AiMessageEntity(
+                    sessionId = sessionId,
+                    mode = personality.id,
+                    role = "ASSISTANT",
+                    content = partial,
+                    usedOnlineResearch = true,
+                    engineLabel = "RuhZena AI"
+                )
+                dataRepo.saveAiMessage(msg)
+                upsertSessionMetadata(
+                    sessionId = sessionId,
+                    personalityId = personality.id,
+                    latestPreview = partial
+                )
+                if (activeCloudUid != null) {
+                    cloudRepo.saveAiMessage(msg)
+                }
+            }
+        }
     }
 
     fun dismissAiError() {
@@ -923,21 +1949,212 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private var hasGreetedInCurrentSession: Boolean = false
-
     fun onExitAiSession() {
-        hasGreetedInCurrentSession = false
+        // Intentional no-op: Salam state is now strictly derived from each saved chat page's
+        // assistant history so returning to an existing chat page NEVER repeats Salam, while
+        // starting a New Chat page cleanly gives Salam once on the first reply.
     }
 
-    fun askAi(prompt: String, skipSaveUserMessage: Boolean = false) {
-        val clean = prompt.trim()
-        if (clean.isEmpty() || _aiUiState.value.isThinking) return
-        val personality = _aiUiState.value.personality
-        val onlineResearch = _aiUiState.value.researchOnlineEnabled
-        val currentlyOnline = isOnline.value
-        val alreadyGreeted = hasGreetedInCurrentSession
+    fun startNewAiChatSession() {
+        val newId = "chat_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        _activeAiSessionId.value = newId
+        viewModelScope.launch { prefsRepo.setLastActiveAiSessionId(newId) }
+        _aiUiState.update {
+            it.copy(
+                errorMessage = null,
+                streamingText = "",
+                statusHint = "",
+                lastFailedPrompt = null,
+                pendingMemoryProposal = null
+            )
+        }
+    }
 
+    fun selectAiChatSession(sessionId: String) {
+        if (sessionId.isBlank() || sessionId == _activeAiSessionId.value) return
+        _activeAiSessionId.value = sessionId
+        viewModelScope.launch { prefsRepo.setLastActiveAiSessionId(sessionId) }
+        _aiUiState.update {
+            it.copy(
+                errorMessage = null,
+                streamingText = "",
+                statusHint = "",
+                lastFailedPrompt = null,
+                pendingMemoryProposal = null
+            )
+        }
+    }
+
+    fun renameAiChatSession(sessionId: String, newTitle: String) = viewModelScope.launch {
+        val cleanTitle = newTitle.trim().take(60)
+        if (cleanTitle.isNotBlank()) {
+            dataRepo.renameAiChatSession(sessionId, cleanTitle, isAiGenerated = false)
+            if (activeCloudUid != null) {
+                dataRepo.getAiChatSession(sessionId)?.let { cloudRepo.upsertAiChatSession(it) }
+            }
+        }
+    }
+
+    fun togglePinAiChatSession(sessionId: String, currentlyPinned: Boolean) = viewModelScope.launch {
+        dataRepo.setAiChatSessionPinned(sessionId, !currentlyPinned)
+        if (activeCloudUid != null) {
+            dataRepo.getAiChatSession(sessionId)?.let { cloudRepo.upsertAiChatSession(it) }
+        }
+    }
+
+    fun deleteAiChatSession(sessionId: String) = viewModelScope.launch {
+        dataRepo.deleteAiChatSession(sessionId)
+        if (activeCloudUid != null) {
+            cloudRepo.deleteAiChatSession(sessionId)
+        }
+        if (_activeAiSessionId.value == sessionId) {
+            val remaining = dataRepo.getAiChatSessionsSnapshot()
+            if (remaining.isNotEmpty()) {
+                val nextId = remaining.maxByOrNull { it.updatedAt }?.id ?: remaining.first().id
+                _activeAiSessionId.value = nextId
+                prefsRepo.setLastActiveAiSessionId(nextId)
+            } else {
+                startNewAiChatSession()
+            }
+        }
+    }
+
+    fun regenerateLastAiReply() {
+        if (_aiUiState.value.isThinking) return
+        val sid = _activeAiSessionId.value
         viewModelScope.launch {
+            val msgs = dataRepo.getAiMessagesForSessionSnapshot(sid)
+            val lastUser = msgs.lastOrNull { it.role == "USER" } ?: return@launch
+            val lastMsg = msgs.lastOrNull()
+            if (lastMsg != null && lastMsg.role == "ASSISTANT") {
+                dataRepo.deleteAiMessageById(lastMsg.id)
+            }
+            askAi(prompt = lastUser.content, skipSaveUserMessage = true)
+        }
+    }
+
+    fun editAndResendUserMessage(messageId: Long, editedPrompt: String) {
+        val clean = editedPrompt.trim()
+        if (clean.isEmpty() || _aiUiState.value.isThinking) return
+        val sid = _activeAiSessionId.value
+        viewModelScope.launch {
+            dataRepo.deleteAiSessionMessagesFrom(sid, messageId)
+            askAi(prompt = clean, skipSaveUserMessage = false)
+        }
+    }
+
+    fun clearCurrentAiSession() = viewModelScope.launch {
+        val sid = _activeAiSessionId.value
+        dataRepo.deleteAiChatSession(sid)
+        if (activeCloudUid != null) {
+            cloudRepo.deleteAiChatSession(sid)
+        }
+        _aiUiState.update {
+            it.copy(
+                errorMessage = null,
+                streamingText = "",
+                statusHint = "",
+                lastFailedPrompt = null,
+                pendingMemoryProposal = null
+            )
+        }
+    }
+
+    private fun buildSmartFallbackTitle(prompt: String): String {
+        val cleaned = prompt
+            .replace(Regex("^(assalamu\\s*alaikum|salam|salaam|hi|hello|hey|please|can you|could you|tell me|what is|is it|how to|how do i)\\b[\\s,!.?]*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[?؟!.\"'`]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val words = cleaned.split(" ").filter { it.isNotBlank() }.take(6)
+        return words.joinToString(" ")
+            .replaceFirstChar { it.uppercase() }
+            .take(46)
+            .ifBlank { prompt.trim().take(42).ifBlank { "New Chat" } }
+    }
+
+    private suspend fun upsertSessionMetadata(
+        sessionId: String,
+        personalityId: String,
+        latestPreview: String,
+        firstUserPromptIfNew: String? = null,
+        aiSuggestedTitle: String? = null
+    ) {
+        val existing = dataRepo.getAiChatSession(sessionId)
+        val count = dataRepo.getAiMessagesForSessionSnapshot(sessionId).size
+        val now = System.currentTimeMillis()
+        val cleanPreview = latestPreview
+            .replace(Regex("[*_`~#>]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(96)
+        val defaultTitle = buildSmartFallbackTitle(firstUserPromptIfNew ?: latestPreview)
+
+        val cleanAiTitle = aiSuggestedTitle?.trim()?.take(60)?.takeIf { it.length >= 3 }
+        val shouldApplyAiTitle = cleanAiTitle != null &&
+            (existing == null || existing.isTitleAiGenerated || existing.title == "New Chat" || existing.messageCount <= 2)
+
+        val updated = if (existing != null) {
+            existing.copy(
+                title = if (shouldApplyAiTitle) cleanAiTitle!! else existing.title,
+                isTitleAiGenerated = if (shouldApplyAiTitle) true else existing.isTitleAiGenerated,
+                previewText = cleanPreview.ifBlank { existing.previewText },
+                personalityId = personalityId,
+                messageCount = count,
+                updatedAt = now
+            )
+        } else {
+            AiChatSessionEntity(
+                id = sessionId,
+                title = cleanAiTitle ?: defaultTitle,
+                previewText = cleanPreview,
+                personalityId = personalityId,
+                messageCount = count,
+                isPinned = false,
+                isTitleAiGenerated = true,
+                createdAt = now,
+                updatedAt = now
+            )
+        }
+        dataRepo.upsertAiChatSession(updated)
+        if (activeCloudUid != null) {
+            cloudRepo.upsertAiChatSession(updated)
+        }
+    }
+
+    fun askAi(
+        prompt: String,
+        skipSaveUserMessage: Boolean = false,
+        attachments: List<com.example.ruhzena.ai.agent.AiAttachmentPayload> = emptyList()
+    ) {
+        val rawClean = prompt.trim()
+        val isBn = preferences.value.language == AppLanguage.BANGLA
+        val clean = rawClean.ifBlank {
+            if (attachments.isNotEmpty()) {
+                if (isBn) "সংযুক্ত ছবি/ফাইলটি দেখে আমাকে সাহায্য করুন।"
+                else "Please inspect the attached image/file and help me with it."
+            } else {
+                ""
+            }
+        }
+        if (clean.isEmpty() || _aiUiState.value.isThinking) return
+        val displayUserMessage = if (attachments.isNotEmpty()) {
+            val badgeLine = attachments.joinToString(" • ") { att ->
+                val icon = if (att.isImage) "🖼️" else "📎"
+                "$icon ${att.displayName}"
+            }
+            "$badgeLine\n$clean"
+        } else {
+            clean
+        }
+        val personality = _aiUiState.value.personality
+        val deepResearch = _aiUiState.value.deepResearchEnabled
+        val currentlyOnline = isOnline.value
+        val sessionId = _activeAiSessionId.value
+
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            prefsRepo.setLastActiveAiSessionId(sessionId)
             _aiUiState.update {
                 it.copy(
                     isThinking = true,
@@ -948,14 +2165,26 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
 
+            // Strictly determine if Salam was already given in THIS chat page
+            val priorSessionMessages = dataRepo.getAiMessagesForSessionSnapshot(sessionId)
+            val alreadyGreeted = priorSessionMessages.any { it.role == "ASSISTANT" }
+
             if (!skipSaveUserMessage) {
-                dataRepo.saveAiMessage(
-                    AiMessageEntity(
-                        sessionId = "unified",
-                        mode = personality.id,
-                        role = "USER",
-                        content = clean
-                    )
+                val userMsg = AiMessageEntity(
+                    sessionId = sessionId,
+                    mode = personality.id,
+                    role = "USER",
+                    content = displayUserMessage
+                )
+                dataRepo.saveAiMessage(userMsg)
+                if (activeCloudUid != null) {
+                    cloudRepo.saveAiMessage(userMsg)
+                }
+                upsertSessionMetadata(
+                    sessionId = sessionId,
+                    personalityId = personality.id,
+                    latestPreview = displayUserMessage,
+                    firstUserPromptIfNew = displayUserMessage
                 )
             }
 
@@ -978,7 +2207,10 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                         prefs = preferences.value,
                         telemetry = telemetry,
                         includeTelemetry = false,
-                        alreadyGreetedInSession = alreadyGreeted
+                        alreadyGreetedInSession = alreadyGreeted,
+                        sessionId = sessionId,
+                        deepResearchMode = true,
+                        attachments = attachments
                     ).collect { event ->
                         when (event) {
                             is AgentStreamEvent.Status -> {
@@ -988,7 +2220,6 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                                 _aiUiState.update { it.copy(streamingText = event.accumulatedText) }
                             }
                             is AgentStreamEvent.Completed -> {
-                                hasGreetedInCurrentSession = true
                                 val evidence = AiEvidenceResponse(
                                     topic = event.topic,
                                     quranicEvidence = "",
@@ -998,18 +2229,27 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                                     aiSynthesis = event.mainReply,
                                     sourceLinks = event.citedSources,
                                     retrievalModeLabel = "RuhZena AI",
-                                    actionTags = event.actionTags
+                                    actionTags = event.actionTags,
+                                    videoLinks = event.videoLinks
                                 )
-                                dataRepo.saveAiMessage(
-                                    AiMessageEntity(
-                                        sessionId = "unified",
-                                        mode = personality.id,
-                                        role = "ASSISTANT",
-                                        content = event.mainReply,
-                                        evidenceJson = json.encodeToString(evidence),
-                                        usedOnlineResearch = true,
-                                        engineLabel = "RuhZena AI"
-                                    )
+                                val assistantMsg = AiMessageEntity(
+                                    sessionId = sessionId,
+                                    mode = personality.id,
+                                    role = "ASSISTANT",
+                                    content = event.mainReply,
+                                    evidenceJson = json.encodeToString(evidence),
+                                    usedOnlineResearch = true,
+                                    engineLabel = "RuhZena AI"
+                                )
+                                dataRepo.saveAiMessage(assistantMsg)
+                                if (activeCloudUid != null) {
+                                    cloudRepo.saveAiMessage(assistantMsg)
+                                }
+                                upsertSessionMetadata(
+                                    sessionId = sessionId,
+                                    personalityId = personality.id,
+                                    latestPreview = event.mainReply,
+                                    aiSuggestedTitle = event.suggestedTitle ?: buildSmartFallbackTitle(clean)
                                 )
                                 _aiUiState.update {
                                     it.copy(
@@ -1018,6 +2258,14 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                                         streamingText = "",
                                         lastFailedPrompt = null,
                                         pendingMemoryProposal = event.memoryProposal ?: it.pendingMemoryProposal
+                                    )
+                                }
+                                if (preferences.value.aiAutoReadReplies && event.mainReply.isNotBlank()) {
+                                    speechPlayer.toggleSpeakAiReply(
+                                        itemId = "ai_autoread_${System.currentTimeMillis()}",
+                                        markdownText = event.mainReply,
+                                        isBangla = preferences.value.language == AppLanguage.BANGLA,
+                                        preferredLanguageCode = preferences.value.aiResponseLanguage
                                     )
                                 }
                             }
@@ -1051,7 +2299,7 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 // Offline / local grounded fallback (strictly verified corpus, never fabricates citations)
                 try {
-                    val recentHistory = unifiedAiMessages.value.takeLast(8).map { (it.role == "USER") to it.content }
+                    val recentHistory = priorSessionMessages.takeLast(8).map { (it.role == "USER") to it.content }
                     val qLower = clean.lowercase()
                     val isWellnessQuery = listOf("workout", "water", "hydrat", "meal", "calorie", "protein", "sleep", "weight", "fat", "muscle", "ব্যায়াম", "পানি", "খাবার")
                         .any { qLower.contains(it) }
@@ -1064,11 +2312,10 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                             history = recentHistory,
                             alreadyGreetedInSession = alreadyGreeted
                         )
-                        hasGreetedInCurrentSession = true
                         val evidenceStr = json.encodeToString(res)
                         dataRepo.saveAiMessage(
                             AiMessageEntity(
-                                sessionId = "unified",
+                                sessionId = sessionId,
                                 mode = personality.id,
                                 role = "ASSISTANT",
                                 content = res.aiSynthesis,
@@ -1076,6 +2323,11 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                                 usedOnlineResearch = false,
                                 engineLabel = "RuhZena AI • Offline Corpus"
                             )
+                        )
+                        upsertSessionMetadata(
+                            sessionId = sessionId,
+                            personalityId = personality.id,
+                            latestPreview = res.aiSynthesis
                         )
                     } else {
                         val recentSleep = sleepLogs.value
@@ -1097,12 +2349,17 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                         )
                         dataRepo.saveAiMessage(
                             AiMessageEntity(
-                                sessionId = "unified",
+                                sessionId = sessionId,
                                 mode = personality.id,
                                 role = "ASSISTANT",
                                 content = reply,
                                 engineLabel = "RuhZena AI • Offline Engine"
                             )
+                        )
+                        upsertSessionMetadata(
+                            sessionId = sessionId,
+                            personalityId = personality.id,
+                            latestPreview = reply
                         )
                     }
                     _aiUiState.update { it.copy(isThinking = false, statusHint = "", streamingText = "", lastFailedPrompt = null) }
@@ -1126,19 +2383,22 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearAllAiChatHistory() = viewModelScope.launch {
         dataRepo.clearAllAiHistory()
-        _aiUiState.update {
-            it.copy(errorMessage = null, streamingText = "", statusHint = "", lastFailedPrompt = null, pendingMemoryProposal = null)
-        }
+        startNewAiChatSession()
     }
 
     // Wellness
     fun addWater(amountMl: Int) = viewModelScope.launch {
-        dataRepo.addWater(amountMl)
+        val safeLimit = com.example.ruhzena.ui.screens.computeHydrationDailySafeLimitMl(preferences.value.hydrationGoalMl)
+        val current = waterMlToday.value
+        if (amountMl <= 0 || current >= safeLimit || current + amountMl > safeLimit) {
+            return@launch
+        }
+        val saved = dataRepo.addWaterAndReturn(amountMl)
         RuhZenaWidgetUpdater.updateAll(app)
         if (activeCloudUid != null) {
-            cloudRepo.saveWaterLog(
-                WaterLogEntity(amountMl = amountMl, dateKey = dataRepo.todayDateKey())
-            )
+            if (cloudRepo.saveWaterLog(saved).isFailure) {
+                RuhZenaSyncScheduler.enqueueImmediateSync(app)
+            }
         }
     }
     fun deleteWaterLog(id: Long) = viewModelScope.launch {
@@ -1169,7 +2429,11 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         }
     fun deleteMeal(id: Long) = viewModelScope.launch { dataRepo.deleteMeal(id) }
 
+    private var lastAttemptedMealBitmap: Bitmap? = null
+
     fun analyzeMealPhoto(bitmap: Bitmap, mealType: String) {
+        val safeBitmap = com.example.ruhzena.ai.FirebaseGeminiService.ensureSoftwareBitmap(bitmap)
+        lastAttemptedMealBitmap = safeBitmap
         if (!isOnline.value) {
             val isBn = preferences.value.language == AppLanguage.BANGLA
             _mealScanState.value = MealScanUiState.Error(
@@ -1182,10 +2446,10 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
             _mealScanState.value = MealScanUiState.Analyzing
             try {
                 val (analysis, _) = withContext(Dispatchers.IO) {
-                    agentEngine.analyzeMealPhotoWithFailover(bitmap, preferences.value, mealType)
+                    agentEngine.analyzeMealPhotoWithFailover(safeBitmap, preferences.value, mealType)
                 }
-                _previousMealScan.value = analysis to bitmap
-                _mealScanState.value = MealScanUiState.Success(analysis, bitmap)
+                _previousMealScan.value = analysis to safeBitmap
+                _mealScanState.value = MealScanUiState.Success(analysis, safeBitmap)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1205,8 +2469,8 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reanalyzeLastMealPhoto(mealType: String) {
-        val prev = _previousMealScan.value ?: return
-        analyzeMealPhoto(prev.second, mealType)
+        val bmp = lastAttemptedMealBitmap ?: _previousMealScan.value?.second ?: return
+        analyzeMealPhoto(bmp, mealType)
     }
 
     fun clearMealScan() {
@@ -1230,17 +2494,11 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun logWorkout(title: String, exercises: Int, durationMin: Int, calories: Int) =
         viewModelScope.launch {
-            dataRepo.logWorkout(title, exercises, durationMin, calories)
+            val saved = dataRepo.logWorkoutAndReturn(title, exercises, durationMin, calories)
             if (activeCloudUid != null) {
-                cloudRepo.saveWorkoutLog(
-                    WorkoutLogEntity(
-                        routineTitle = title,
-                        exercisesCompleted = exercises,
-                        durationMinutes = durationMin,
-                        estimatedCalories = calories,
-                        dateKey = dataRepo.todayDateKey()
-                    )
-                )
+                if (cloudRepo.saveWorkoutLog(saved).isFailure) {
+                    RuhZenaSyncScheduler.enqueueImmediateSync(app)
+                }
             }
         }
 
@@ -1272,16 +2530,11 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
     // Habits & Journal
     fun addHabit(title: String, category: String, reminder: Boolean, time: String) =
         viewModelScope.launch {
-            dataRepo.addHabit(title, category, reminder, time)
+            val saved = dataRepo.addHabitAndReturn(title, category, reminder, time)
             if (activeCloudUid != null) {
-                cloudRepo.upsertHabit(
-                    HabitEntity(
-                        title = title,
-                        category = category,
-                        reminderEnabled = reminder,
-                        reminderTime = time
-                    )
-                )
+                if (cloudRepo.upsertHabit(saved).isFailure) {
+                    RuhZenaSyncScheduler.enqueueImmediateSync(app)
+                }
             }
         }
 
@@ -1300,7 +2553,9 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
                         lastCompletedDate = today
                     )
                 }
-                cloudRepo.upsertHabit(updated)
+                if (cloudRepo.upsertHabit(updated).isFailure) {
+                    RuhZenaSyncScheduler.enqueueImmediateSync(app)
+                }
             }
         }
 
@@ -1308,12 +2563,14 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             dataRepo.saveHabitRecovery(habit, note)
             if (activeCloudUid != null) {
-                cloudRepo.upsertHabit(habit.copy(recoveryNote = note))
+                if (cloudRepo.upsertHabit(habit.copy(recoveryNote = note)).isFailure) {
+                    RuhZenaSyncScheduler.enqueueImmediateSync(app)
+                }
             }
         }
 
     fun deleteHabit(id: Long) = viewModelScope.launch {
-        val target = habits.value.firstOrNull { it.id == id }
+        val target = withContext(Dispatchers.IO) { dataRepo.getAllHabitsSnapshot().firstOrNull { it.id == id } }
         dataRepo.deleteHabit(id)
         if (activeCloudUid != null && target != null) {
             cloudRepo.deleteHabitByTitle(target.title)
@@ -1322,21 +2579,21 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
 
     fun addJournalEntry(title: String, content: String, mood: String, achievement: String) =
         viewModelScope.launch {
-            dataRepo.addJournalEntry(title, content, mood, achievement)
+            val saved = dataRepo.addJournalEntryAndReturn(title, content, mood, achievement)
             if (activeCloudUid != null) {
-                cloudRepo.saveJournalEntry(
-                    JournalEntryEntity(
-                        title = title,
-                        content = content,
-                        mood = mood,
-                        achievement = achievement,
-                        dateKey = dataRepo.todayDateKey()
-                    )
-                )
+                if (cloudRepo.saveJournalEntry(saved).isFailure) {
+                    RuhZenaSyncScheduler.enqueueImmediateSync(app)
+                }
             }
         }
 
-    fun deleteJournalEntry(id: Long) = viewModelScope.launch { dataRepo.deleteJournalEntry(id) }
+    fun deleteJournalEntry(id: Long) = viewModelScope.launch {
+        val target = withContext(Dispatchers.IO) { dataRepo.getAllJournalEntriesSnapshot().firstOrNull { it.id == id } }
+        dataRepo.deleteJournalEntry(id)
+        if (activeCloudUid != null && target != null) {
+            cloudRepo.deleteJournalEntry(target)
+        }
+    }
 
     suspend fun exportJournalJson(): String = dataRepo.exportJournalAsJson()
 
@@ -1377,9 +2634,9 @@ class RuhZenaViewModel(application: Application) : AndroidViewModel(application)
         res.fold(
             onSuccess = { summary ->
                 _backupStatusMessage.value = if (isBn) {
-                    "পুনরুদ্ধার সম্পন্ন: ${summary.habitsRestored} অভ্যাস, ${summary.journalRestored} জার্নাল, ${summary.wellnessLogsRestored} স্বাস্থ্য লগ।"
+                    "পুনরুদ্ধার সম্পন্ন: ${summary.aiChatsRestored} AI চ্যাট, ${summary.habitsRestored} অভ্যাস, ${summary.journalRestored} জার্নাল, ${summary.tasbihRestored} তাসবিহ ও ${summary.wellnessLogsRestored} স্বাস্থ্য লগ।"
                 } else {
-                    "Restored ${summary.habitsRestored} habits, ${summary.journalRestored} journal entries, ${summary.wellnessLogsRestored} wellness logs."
+                    "Restored ${summary.aiChatsRestored} AI chats, ${summary.habitsRestored} habits, ${summary.journalRestored} journal entries, ${summary.tasbihRestored} tasbih records & ${summary.wellnessLogsRestored} wellness logs."
                 }
             },
             onFailure = {

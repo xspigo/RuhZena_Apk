@@ -3,11 +3,13 @@ package com.example.ruhzena.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -67,6 +71,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,6 +116,8 @@ import com.example.ruhzena.data.local.MealLogEntity
 import com.example.ruhzena.data.local.UserPreferences
 import com.example.ruhzena.data.local.WaterLogEntity
 import com.example.ruhzena.ui.MealScanUiState
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalRuhZenaPalette
 import kotlinx.coroutines.Dispatchers
@@ -238,10 +245,32 @@ fun HydrationTab(
     var selectedBeverageIdx by rememberSaveable { mutableIntStateOf(0) }
     var showWhyExpanded by rememberSaveable { mutableStateOf(true) }
     var showCalcExpanded by rememberSaveable { mutableStateOf(false) }
+    var showExcessiveWaterWarning by remember { mutableStateOf(false) }
 
     var calcWeight by remember(prefs.weightKg) { mutableStateOf(prefs.weightKg.toString()) }
     var calcAge by remember(prefs.ageYears) { mutableStateOf(prefs.ageYears.toString()) }
     var calcActivity by rememberSaveable { mutableIntStateOf(1) }
+
+    val dailySafeLimitMl = remember(goalMl) { computeHydrationDailySafeLimitMl(goalMl) }
+    val isAtSafeLimit = waterMlToday >= dailySafeLimitMl
+
+    fun attemptAddHydration(effectiveMl: Int) {
+        if (effectiveMl <= 0) return
+        if (waterMlToday >= dailySafeLimitMl || waterMlToday + effectiveMl > dailySafeLimitMl) {
+            showExcessiveWaterWarning = true
+        } else {
+            onAddWater(effectiveMl)
+        }
+    }
+
+    if (showExcessiveWaterWarning) {
+        ExcessiveHydrationWarningDialog(
+            currentMl = waterMlToday,
+            dailySafeLimitMl = dailySafeLimitMl,
+            isBn = isBn,
+            onDismiss = { showExcessiveWaterWarning = false }
+        )
+    }
 
     val selectedBeverage = beveragePresets[selectedBeverageIdx]
     val pct = (waterMlToday.toFloat() / goalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -275,12 +304,18 @@ fun HydrationTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("hydration_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Animated Liquid Vessel Gauge & Smart Drink Logger
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth(), elevated = true, accentBorder = true) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.HYDRATION_GAUGE_CARD),
+                elevated = true,
+                accentBorder = true
+            ) {
                 Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -289,14 +324,30 @@ fun HydrationTab(
                     ) {
                         Text(strings.hydrationGoalTitle, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
                         StatusPillBadge(
-                            label = if (remainingMl == 0) {
-                                if (isBn) "লক্ষ্য পূর্ণ ($percentInt%)" else "Goal Met ($percentInt%)"
-                            } else {
-                                if (isBn) "$remainingMl ml বাকি" else "$remainingMl ml left"
+                            label = when {
+                                isAtSafeLimit -> if (isBn) "দৈনিক নিরাপদ সীমা পূর্ণ" else "Daily Safe Limit Reached"
+                                remainingMl == 0 -> if (isBn) "লক্ষ্য পূর্ণ ($percentInt%)" else "Goal Met ($percentInt%)"
+                                else -> if (isBn) "$remainingMl ml বাকি" else "$remainingMl ml left"
                             },
-                            accentColor = if (remainingMl == 0) palette.accentSoft else palette.sky
+                            accentColor = when {
+                                isAtSafeLimit -> palette.coral
+                                remainingMl == 0 -> palette.accentSoft
+                                else -> palette.sky
+                            }
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (isBn) {
+                            "নিরাপদ দৈনিক সর্বোচ্চ সীমা: $dailySafeLimitMl ml (অতিরিক্ত পানি পান প্রতিরোধে)"
+                        } else {
+                            "Daily Safe Upper Limit: $dailySafeLimitMl ml (prevents overhydration)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isAtSafeLimit) palette.coral else palette.textMuted,
+                        modifier = Modifier.testTag("hydration_safe_limit_label")
+                    )
 
                     if (prefs.ramadanModeEnabled) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -331,13 +382,18 @@ fun HydrationTab(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tutorialTarget(TutorialTargetKeys.HYDRATION_QUICK_ADD_ROW)
+                    ) {
                         EmeraldActionButton(
                             text = "+250 ml",
                             icon = Icons.Default.WaterDrop,
                             onClick = {
                                 val eff = (250f * selectedBeverage.hydrationMultiplier).roundToInt()
-                                onAddWater(eff)
+                                attemptAddHydration(eff)
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -348,7 +404,7 @@ fun HydrationTab(
                             icon = Icons.Default.LocalDrink,
                             onClick = {
                                 val eff = (500f * selectedBeverage.hydrationMultiplier).roundToInt()
-                                onAddWater(eff)
+                                attemptAddHydration(eff)
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -391,13 +447,14 @@ fun HydrationTab(
                                 val raw = customMlText.toIntOrNull() ?: 0
                                 if (raw in 10..2000) {
                                     val eff = (raw * selectedBeverage.hydrationMultiplier).roundToInt()
-                                    onAddWater(eff)
+                                    attemptAddHydration(eff)
                                     customMlText = ""
                                 }
                             },
                             modifier = Modifier
                                 .size(48.dp)
                                 .background(palette.sky.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                                .testTag("add_water_custom_button")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "Add custom ml", tint = palette.sky)
                         }
@@ -502,12 +559,15 @@ fun HydrationTab(
                             }
                         }
 
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = if (isBn) "প্রস্তাবিত লক্ষ্য" else "Recommended Target",
                                     style = MaterialTheme.typography.labelSmall,
@@ -522,7 +582,9 @@ fun HydrationTab(
                             EmeraldActionButton(
                                 text = if (isBn) "লক্ষ্য সেট করুন" else "Apply Goal",
                                 onClick = { onSetGoal(recommended) },
-                                modifier = Modifier.testTag("apply_hydration_goal_button")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("apply_hydration_goal_button")
                             )
                         }
                     }
@@ -821,16 +883,24 @@ private fun HydrationWaveVessel(
     percentInt: Int
 ) {
     val palette = LocalRuhZenaPalette.current
-    val infiniteTransition = rememberInfiniteTransition(label = "waterWave")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
+    val reducedMotion = com.example.ui.theme.LocalReducedMotion.current
+    val wavePhase by if (reducedMotion) {
+        remember { mutableStateOf(0.8f) }
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "waterWave")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+    }
+    val clipCircle = remember { Path() }
+    val backPath = remember { Path() }
+    val frontPath = remember { Path() }
 
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(168.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -846,48 +916,45 @@ private fun HydrationWaveVessel(
                 center = Offset(cx, cy)
             )
 
-            val clipCircle = Path().apply {
-                addOval(
-                    androidx.compose.ui.geometry.Rect(
-                        left = cx - r + 4f,
-                        top = cy - r + 4f,
-                        right = cx + r - 4f,
-                        bottom = cy + r - 4f
-                    )
+            clipCircle.reset()
+            clipCircle.addOval(
+                androidx.compose.ui.geometry.Rect(
+                    left = cx - r + 4f,
+                    top = cy - r + 4f,
+                    right = cx + r - 4f,
+                    bottom = cy + r - 4f
                 )
-            }
+            )
 
             clipPath(clipCircle) {
                 val clamped = fillFraction.coerceIn(0.02f, 1f)
                 val waterTopY = (cy + r) - (2f * r * clamped)
                 val amp = if (clamped >= 0.99f || clamped <= 0.03f) 3f else 8f
 
-                val backPath = Path().apply {
-                    moveTo(cx - r, cy + r)
-                    var x = cx - r
-                    while (x <= cx + r + 4f) {
-                        val normX = (x - (cx - r)) / (2f * r)
-                        val y = waterTopY + sin((normX * 2f * PI).toFloat() + wavePhase + 1.4f) * amp
-                        lineTo(x, y)
-                        x += 6f
-                    }
-                    lineTo(cx + r, cy + r)
-                    close()
+                backPath.reset()
+                backPath.moveTo(cx - r, cy + r)
+                var x = cx - r
+                while (x <= cx + r + 6f) {
+                    val normX = (x - (cx - r)) / (2f * r)
+                    val y = waterTopY + sin((normX * 2f * PI).toFloat() + wavePhase + 1.4f) * amp
+                    backPath.lineTo(x, y)
+                    x += 10f
                 }
+                backPath.lineTo(cx + r, cy + r)
+                backPath.close()
                 drawPath(path = backPath, color = palette.accentPrimary.copy(alpha = 0.34f))
 
-                val frontPath = Path().apply {
-                    moveTo(cx - r, cy + r)
-                    var x = cx - r
-                    while (x <= cx + r + 4f) {
-                        val normX = (x - (cx - r)) / (2f * r)
-                        val y = waterTopY + sin((normX * 2f * PI).toFloat() - wavePhase) * amp
-                        lineTo(x, y)
-                        x += 6f
-                    }
-                    lineTo(cx + r, cy + r)
-                    close()
+                frontPath.reset()
+                frontPath.moveTo(cx - r, cy + r)
+                x = cx - r
+                while (x <= cx + r + 6f) {
+                    val normX = (x - (cx - r)) / (2f * r)
+                    val y = waterTopY + sin((normX * 2f * PI).toFloat() - wavePhase) * amp
+                    frontPath.lineTo(x, y)
+                    x += 10f
                 }
+                frontPath.lineTo(cx + r, cy + r)
+                frontPath.close()
                 drawPath(
                     path = frontPath,
                     brush = Brush.verticalGradient(
@@ -970,7 +1037,9 @@ fun NutritionTab(
     onReanalyzeMealPhoto: (String) -> Unit = {},
     onRestorePreviousScan: () -> Unit = {},
     onClearMealScan: () -> Unit,
-    onAskRuhZebaAi: (String, String) -> Unit = { _, _ -> }
+    onAskRuhZebaAi: (String, String) -> Unit = { _, _ -> },
+    autoOpenCameraTrigger: Int = 0,
+    onConsumedAutoOpenCamera: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalRuhZenaPalette.current
@@ -986,18 +1055,37 @@ fun NutritionTab(
     var fat by remember { mutableStateOf("") }
     var presetCategory by remember { mutableStateOf("All") }
     var presetQuery by remember { mutableStateOf("") }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) {
+        val uriStr = pendingCameraUriString
+        if (success && !uriStr.isNullOrBlank()) {
+            val uri = Uri.parse(uriStr)
             scope.launch {
-                decodeUriToBitmap(context, uri)?.let { bmp ->
+                val bmp = decodeUriToBitmap(context, uri)
+                if (bmp != null) {
                     onAnalyzeMealPhoto(bmp, mealType)
                 }
             }
+        }
+    }
+
+    fun launchMealCamera() {
+        runCatching {
+            val dir = File(context.cacheDir, "meal_photos").apply { mkdirs() }
+            val file = File(dir, "meal_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUriString = uri.toString()
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    LaunchedEffect(autoOpenCameraTrigger) {
+        if (autoOpenCameraTrigger > 0) {
+            onConsumedAutoOpenCamera()
+            launchMealCamera()
         }
     }
 
@@ -1037,11 +1125,17 @@ fun NutritionTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("nutrition_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth(), elevated = true, accentBorder = true) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.NUTRITION_SUMMARY_CARD),
+                elevated = true,
+                accentBorder = true
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1082,6 +1176,7 @@ fun NutritionTab(
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.NUTRITION_SCANNER_CARD)
                     .testTag("meal_photo_scanner_card"),
                 accentBorder = true
             ) {
@@ -1101,22 +1196,16 @@ fun NutritionTab(
                     color = palette.textSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EmeraldActionButton(
                         text = strings.takeMealPhoto,
                         icon = Icons.Default.CameraAlt,
-                        onClick = {
-                            val dir = File(context.cacheDir, "meal_photos").apply { mkdirs() }
-                            val file = File(dir, "meal_${System.currentTimeMillis()}.jpg")
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            pendingCameraUri = uri
-                            takePictureLauncher.launch(uri)
-                        },
+                        onClick = { launchMealCamera() },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("take_meal_photo_button")
                     )
                     OutlinedButton(
@@ -1125,14 +1214,21 @@ fun NutritionTab(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("choose_meal_photo_button")
                     ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = palette.gold, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = palette.gold, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.chooseMealPhoto, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = strings.chooseMealPhoto,
+                            color = palette.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -1628,10 +1724,12 @@ fun NutritionTab(
 }
 
 private suspend fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
+    val decoded = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val src = ImageDecoder.createSource(context.contentResolver, uri)
             ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                // CRITICAL: ALLOCATOR_SOFTWARE prevents Bitmap.Config.HARDWARE crashes during scaling/JPEG compression/AI vision encoding
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = false
                 val maxSide = maxOf(info.size.width, info.size.height)
                 if (maxSide > 1024) {
@@ -1644,4 +1742,129 @@ private suspend fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? = wit
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
         }
     }.getOrNull()
+
+    if (decoded != null) {
+        return@withContext if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && decoded.config == Bitmap.Config.HARDWARE) {
+            runCatching { decoded.copy(Bitmap.Config.ARGB_8888, false) ?: decoded }.getOrDefault(decoded)
+        } else {
+            decoded
+        }
+    }
+
+    // Fallback via ContentResolver InputStream + BitmapFactory with subsampling
+    runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        val maxSide = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        var inSampleSize = 1
+        while (maxSide / inSampleSize > 1280) {
+            inSampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            this.inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
+    }.getOrNull()
 }
+
+fun computeHydrationDailySafeLimitMl(goalMl: Int): Int =
+    (goalMl + 1000).coerceIn(4000, 4500)
+
+@Composable
+private fun ExcessiveHydrationWarningDialog(
+    currentMl: Int,
+    dailySafeLimitMl: Int,
+    isBn: Boolean,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalRuhZenaPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardElevatedBg,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = "Overhydration Warning",
+                tint = palette.coral,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = if (isBn) "অতিরিক্ত পানি পানের সতর্কতা!" else "Excessive Water Intake Warning",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = palette.coral
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isBn) {
+                        "আপনি ইতিমধ্যে আজ $currentMl মি.লি. পানি পান করেছেন, যা দৈনিক নিরাপদ সর্বোচ্চ সীমা ($dailySafeLimitMl মি.লি.)-এ পৌঁছে গেছে। তাই আর পানি যোগ করা বন্ধ রাখা হয়েছে।"
+                    } else {
+                        "You have already logged $currentMl ml today, reaching your daily safe limit of $dailySafeLimitMl ml. Further additions are paused to protect your health."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = if (isBn) {
+                        "অতিরিক্ত পানি পান করলে যা হতে পারে (Water Intoxication / Hyponatremia):"
+                    } else {
+                        "What happens if you drink excessive water in a day (Water Intoxication / Hyponatremia):"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.gold
+                )
+                val risks = if (isBn) listOf(
+                    "রক্তে সোডিয়াম ও ইলেক্ট্রোলাইটের মাত্রা বিপজ্জনকভাবে কমে যায় (হাইপোনাট্রেমিয়া)।",
+                    "কিডনির ওপর অতিরিক্ত চাপ পড়ে, কারণ কিডনি ঘণ্টায় সীমিত পরিমাণ পানিই ছেঁকে বের করতে পারে।",
+                    "তীব্র মাথাব্যথা, বমিভাব, মাথা ঘোরা, পেশিতে খিঁচুনি ও অতিরিক্ত ক্লান্তি দেখা দিতে পারে।",
+                    "গুরুতর ক্ষেত্রে মস্তিষ্কের কোষ ফুলে গিয়ে বিভ্রান্তি বা জরুরি চিকিৎসার প্রয়োজন হতে পারে।"
+                ) else listOf(
+                    "Blood sodium & electrolytes drop dangerously low (Hyponatremia).",
+                    "Kidneys become overloaded because they can only filter ~800–1,000 ml per hour.",
+                    "Symptoms can include throbbing headache, nausea, vomiting, dizziness, muscle cramps, and fatigue.",
+                    "In severe cases, excess fluid causes brain cell swelling, confusion, seizures, or a medical emergency."
+                )
+                risks.forEach { bullet ->
+                    Text(
+                        text = "• $bullet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                }
+                Text(
+                    text = if (isBn) {
+                        "টিপস: পিপাসা লাগলে অল্প অল্প করে চুমুক দিন এবং মাথাব্যথা বা বমিভাব অনুভব করলে বিশ্রাম নিন ও চিকিৎসকের পরামর্শ নিন।"
+                    } else {
+                        "Tip: Pause drinking for now, replenish electrolytes through normal balanced meals, and seek medical advice if you feel unwell."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentSoft
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("excessive_water_warning_dismiss")
+            ) {
+                Text(
+                    text = if (isBn) "বুঝেছি" else "I Understand",
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentPrimary
+                )
+            }
+        },
+        modifier = Modifier.testTag("excessive_water_warning_dialog")
+    )
+}
+

@@ -44,6 +44,82 @@
           "type": "integer",
           "description": "Last read Quran ayah number (1 to 286)."
         },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the user has completed initial Phase 1 onboarding."
+        },
+        "ageYears": {
+          "type": "integer",
+          "description": "User age in years (0 to 120)."
+        },
+        "weightKg": {
+          "type": "integer",
+          "description": "User weight in kilograms (0 to 300)."
+        },
+        "heightCm": {
+          "type": "integer",
+          "description": "User height in centimeters (0 to 250)."
+        },
+        "fitnessLevel": {
+          "type": "string",
+          "description": "Selected fitness level from onboarding."
+        },
+        "fitnessGoal": {
+          "type": "string",
+          "description": "Selected fitness goal from onboarding."
+        },
+        "availableEquipment": {
+          "type": "string",
+          "description": "Available home/gym equipment preference."
+        },
+        "fitnessLimitation": {
+          "type": "string",
+          "description": "Physical limitations or injury accommodations."
+        },
+        "themeMode": {
+          "type": "string",
+          "description": "Selected UI theme mode."
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code used for prayer calculation defaults."
+        },
+        "countryName": {
+          "type": "string",
+          "description": "Display country name."
+        },
+        "locationName": {
+          "type": "string",
+          "description": "City/location display name for Salah times."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Saved latitude (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Saved longitude (-180 to 180)."
+        },
+        "locationTimeZoneId": {
+          "type": "string",
+          "description": "IANA timezone ID for Salah calculations."
+        },
+        "prayerCalcMethod": {
+          "type": "string",
+          "description": "Prayer calculation convention ID."
+        },
+        "asrJuristicMethod": {
+          "type": "string",
+          "description": "Asr juristic school (STANDARD or HANAFI)."
+        },
+        "tutorialCompleted": {
+          "type": "boolean",
+          "description": "Whether the primary Home tutorial has been completed."
+        },
+        "completedTutorialPagesCsv": {
+          "type": "string",
+          "description": "Comma-separated list of individual section tutorial keys already completed by the user."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -197,6 +273,116 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudAiChatSession": {
+      "title": "CloudAiChatSession",
+      "description": "Synced RuhZena AI chat session metadata including AI-generated title and pinned state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "title": { "type": "string" },
+        "preview": { "type": "string" },
+        "isPinned": { "type": "boolean" },
+        "isTitleAiGenerated": { "type": "boolean" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "sessionId",
+        "title",
+        "preview",
+        "isPinned",
+        "isTitleAiGenerated",
+        "createdAtMs",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudAiMessage": {
+      "title": "CloudAiMessage",
+      "description": "Synced RuhZena AI conversation message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string" },
+        "mode": { "type": "string", "enum": ["COMPANION", "SCHOLAR"] },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "sessionId",
+        "role",
+        "text",
+        "mode",
+        "timestampMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudAiMemory": {
+      "title": "CloudAiMemory",
+      "description": "Synced long-term RuhZena AI memory fact.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "factKey": { "type": "string" },
+        "factValue": { "type": "string" },
+        "importance": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "category",
+        "factKey",
+        "factValue",
+        "importance",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudTasbihRecord": {
+      "title": "CloudTasbihRecord",
+      "description": "Synced per-dhikr Tasbih counter and completed cycles record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "presetId": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "arabicText": { "type": "string" },
+        "targetCount": { "type": "integer" },
+        "currentCount": { "type": "integer" },
+        "totalCount": { "type": "integer" },
+        "completedCycles": { "type": "integer" },
+        "lastDateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "presetId",
+        "titleEn",
+        "titleBn",
+        "arabicText",
+        "targetCount",
+        "currentCount",
+        "totalCount",
+        "completedCycles",
+        "lastDateKey",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -223,6 +409,22 @@
     "/users/{userId}/bookmarks/{bookmarkId}": {
       "schema": { "$ref": "#/entities/CloudBookmark" },
       "description": "Owner-only synced Quran, Dua, Adhkar, and lesson bookmarks."
+    },
+    "/users/{userId}/ai_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CloudAiChatSession" },
+      "description": "Owner-only synced AI chat sessions."
+    },
+    "/users/{userId}/ai_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudAiMessage" },
+      "description": "Owner-only synced AI conversation messages."
+    },
+    "/users/{userId}/ai_memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/CloudAiMemory" },
+      "description": "Owner-only synced AI personalization memories."
+    },
+    "/users/{userId}/tasbih_records/{recordId}": {
+      "schema": { "$ref": "#/entities/CloudTasbihRecord" },
+      "description": "Owner-only synced Tasbih dhikr counts and cycles."
     }
   }
 }

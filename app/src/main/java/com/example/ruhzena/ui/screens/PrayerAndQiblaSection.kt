@@ -31,9 +31,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -109,6 +113,7 @@ import com.example.ruhzena.core.sensors.LocationFetchResult
 import com.example.ruhzena.core.sensors.LocationHelper
 import com.example.ruhzena.core.ui.EmeraldActionButton
 import com.example.ruhzena.core.ui.GlassCard
+import com.example.ruhzena.core.ui.SafeFullScreenDialog
 import com.example.ruhzena.core.ui.GlassFilterChip
 import com.example.ruhzena.core.ui.StatusPillBadge
 import com.example.ruhzena.data.islamic.CityPreset
@@ -118,6 +123,8 @@ import com.example.ruhzena.data.islamic.NextPrayerInfo
 import com.example.ruhzena.data.islamic.PrayerCalcMethod
 import com.example.ruhzena.data.islamic.PrayerCalculator
 import com.example.ruhzena.data.local.UserPreferences
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalRuhZenaPalette
 import java.util.Calendar
@@ -211,9 +218,11 @@ fun PrayerAndQiblaSection(
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarseGranted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineGranted || coarseGranted) {
             isLocating = true
             onRefreshGpsLocation(handleLocationResult)
         } else {
@@ -277,7 +286,7 @@ fun PrayerAndQiblaSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Hijri Date Banner Card
@@ -285,6 +294,7 @@ fun PrayerAndQiblaSection(
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.PRAYER_HIJRI_CARD)
                     .testTag("hijri_calendar_button"),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 onClick = { showHijriCalendarDialog = true }
@@ -346,7 +356,9 @@ fun PrayerAndQiblaSection(
                         label = if (isBn) "ক্যালিব্রেট" else "Calibrate",
                         selected = compassState.hasLiveReading && compassState.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE,
                         onClick = { showCalibrationDialog = true },
-                        modifier = Modifier.testTag("qibla_calibration_button")
+                        modifier = Modifier
+                            .tutorialTarget(TutorialTargetKeys.PRAYER_CALIBRATE_BTN)
+                            .testTag("qibla_calibration_button")
                     )
                 }
 
@@ -369,6 +381,7 @@ fun PrayerAndQiblaSection(
                                     }
                                 } else Modifier
                             )
+                            .tutorialTarget(TutorialTargetKeys.PRAYER_QIBLA_COMPASS)
                             .testTag("qibla_compass_dial"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -588,11 +601,16 @@ fun PrayerAndQiblaSection(
                         text = if (isLocating) (if (isBn) "অবস্থান খোঁজা হচ্ছে..." else "Locating GPS...") else strings.detectLocation,
                         icon = Icons.Default.MyLocation,
                         onClick = {
-                            if (LocationHelper.hasCoarseLocationPermission(context)) {
+                            if (LocationHelper.hasFineLocationPermission(context)) {
                                 isLocating = true
                                 onRefreshGpsLocation(handleLocationResult)
                             } else {
-                                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                locationLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
                             }
                         },
                         modifier = Modifier.weight(1f).testTag("detect_gps_button")
@@ -751,11 +769,13 @@ private fun MonthlyHijriCalendarDialog(
         "${HijriCalendarHelper.monthNameEn(viewMonth)} $viewYear AH"
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss, centerContent = true) {
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(16.dp)
                 .testTag("hijri_calendar_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = palette.surfaceBg,
@@ -946,11 +966,13 @@ private fun QiblaCalibrationDialog(
         label = "figure8_phase"
     )
 
-    Dialog(onDismissRequest = onDismiss) {
+    SafeFullScreenDialog(onDismissRequest = onDismiss, centerContent = true) {
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(16.dp)
                 .testTag("qibla_calibration_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = palette.surfaceBg,

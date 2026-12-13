@@ -12,8 +12,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
@@ -38,35 +41,32 @@ data class ParsedChatSections(
     val explanation: String,
     val citedSources: List<String>,
     val topic: String,
-    val actionTags: List<String> = emptyList()
+    val actionTags: List<String> = emptyList(),
+    val videoLinks: List<String> = emptyList()
 )
 
 object FirebaseGeminiService {
     private const val TAG = "FirebaseGeminiService"
-    private const val MODEL_ID = "gemini-3.8-flash"
+    private const val MODEL_ID = "gemini-4-hydrogen"
+    private const val FALLBACK_MODEL_ID = "gemini-3.5-flash-lite"
     private val VALID_ACTION_TAGS = setOf("QIBLA", "ADHKAR", "HABIT_RECOVERY", "BREATHING", "MY_DAY")
 
     private val islamicChatModel by lazy {
         Firebase.ai.generativeModel(
             modelName = MODEL_ID,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
             systemInstruction = content {
                 text(
                     """
                     You are RuhZena AI (Knowledge & Solver Mode), a warm, empathetic, deeply knowledgeable Islamic & life companion.
                     Never mention underlying model names or technical platforms; your identity is exclusively RuhZena AI.
                     Understand the user's intent naturally—even casual, emotional, multi-part, or follow-up questions in any language.
-                    CRITICAL ACCURACY RULES:
+                    CRITICAL ACCURACY & SOURCES RULES:
                     1. Never invent, guess, or fabricate Quran Surah:Ayah numbers, Hadith numbers, or narrator grades. Only cite exact references you are completely certain of.
                     2. If a matter has recognized scholarly differences (Ikhtilaf across Hanafi, Shafi'i, Maliki, Hanbali, etc.), present them fairly and gently advise consulting a qualified local scholar for personal fatwas.
-                    3. Always structure your response cleanly using these exact headings:
-                    [Conversational, warm, direct answer addressing the user's exact question clearly and kindly]
-
-                    ### Explanation
-                    [Deeper context, wisdom, historical/tafsir background, and practical everyday steps]
-
-                    ### Sources
-                    - [Source Title & Reference] (https://quran.com/... or https://sunnah.com/... or verified scholarly link)
-
+                    3. ONLY include a `### Sources` section when providing Islamic / religious knowledge (Quran, Hadith, Sunnah, Fiqh, Seerah, Duas, Islamic rulings) OR when the user explicitly asks for sources/references/links. NEVER add sources for casual banter, greetings, or general non-religious chat!
                     4. Optionally, ONLY when directly helpful to the user's question, add at most 1 or 2 action tags on the final line from this exact set:
                     [[ACTION:QIBLA]] [[ACTION:ADHKAR]] [[ACTION:HABIT_RECOVERY]] [[ACTION:BREATHING]] [[ACTION:MY_DAY]]
                     """.trimIndent()
@@ -78,6 +78,9 @@ object FirebaseGeminiService {
     private val wellnessChatModel by lazy {
         Firebase.ai.generativeModel(
             modelName = MODEL_ID,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
             systemInstruction = content {
                 text(
                     """
@@ -85,14 +88,7 @@ object FirebaseGeminiService {
                     Never mention underlying model names or technical platforms; your identity is exclusively RuhZena AI.
                     Listen with genuine care and adapt guidance to the live user telemetry provided (energy, hydration, nutrition, habits, and fitness level).
                     Do not give medical diagnoses; include a gentle reminder to consult a clinician for medical concerns when relevant.
-                    Always structure your response cleanly with:
-                    [Warm, empathetic, conversational answer directly supporting the user with clear, realistic steps]
-
-                    ### Explanation
-                    [Physiological, psychological, or Prophetic wisdom explaining why this helps]
-
-                    ### Sources
-                    - [Evidence/Reference Name] (https://... e.g. https://www.who.int/... or https://ods.od.nih.gov/... or https://www.nhs.uk/...)
+                    ONLY include a `### Sources` section if referencing Quran/Hadith/Islamic teachings OR if the user explicitly asks for sources/references. Never attach unsolicited links to ordinary conversation.
 
                     Optionally, ONLY when directly helpful, add at most 1 or 2 action tags on the final line from:
                     [[ACTION:HABIT_RECOVERY]] [[ACTION:BREATHING]] [[ACTION:MY_DAY]] [[ACTION:ADHKAR]]
@@ -162,22 +158,41 @@ object FirebaseGeminiService {
         )
     )
 
+    private val mealPhotoSystemInstruction by lazy {
+        content {
+            text(
+                """
+                You are an expert nutritionist & dietary coach evaluating real meal photos accurately.
+                Identify South Asian, Middle Eastern, Bangladeshi, and international dishes realistically.
+                Provide conservative, realistic calorie and macronutrient estimates based on visible portion size, and evaluate healthiness honestly for the user's fitness goal.
+                """.trimIndent()
+            )
+        }
+    }
+
     private val mealPhotoModel by lazy {
         Firebase.ai.generativeModel(
             modelName = MODEL_ID,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = mealPhotoSchema
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
-            systemInstruction = content {
-                text(
-                    """
-                    You are an expert nutritionist & dietary coach evaluating real meal photos accurately.
-                    Identify South Asian, Middle Eastern, Bangladeshi, and international dishes realistically.
-                    Provide conservative, realistic calorie and macronutrient estimates based on visible portion size, and evaluate healthiness honestly for the user's fitness goal.
-                    """.trimIndent()
-                )
-            }
+            systemInstruction = mealPhotoSystemInstruction
+        )
+    }
+
+    private val mealPhotoFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL_ID,
+            generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                responseMimeType = "application/json"
+                responseSchema = mealPhotoSchema
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            },
+            systemInstruction = mealPhotoSystemInstruction
         )
     }
 
@@ -324,31 +339,63 @@ object FirebaseGeminiService {
             append("Language for dishName, detectedItems, recommendationReason, improvementTip: ${if (isBn) "Bangla (বাংলা)" else "English"}.\n")
             append("Meal slot: $mealType.\n")
             append("User goal: ${prefs.fitnessGoal} | Fitness level: ${prefs.fitnessLevel} | Weight: ${prefs.weightKg}kg | Limitations: ${prefs.fitnessLimitation}.\n")
-            append("Analyze this meal photo carefully. Estimate realistic calories and protein/carbs/fat grams, judge whether it is GOOD_CHOICE, MODERATE, or LIMIT for this user's goal, explain why clearly, and suggest one practical improvement.")
+            append("Analyze this meal photo carefully. Estimate realistic calories and protein/carbs/fat grams, judge whether it is GOOD_CHOICE, MODERATE, or LIMIT for this user's goal, explain why clearly, and suggest one practical improvement. Return valid JSON matching the schema.")
         }
 
-        val activeModel = if (modelOverride == MODEL_ID) {
-            mealPhotoModel
-        } else {
-            Firebase.ai.generativeModel(
+        val inputContent = content {
+            image(scaled)
+            text(prompt)
+        }
+
+        suspend fun runMealStream(
+            model: com.google.firebase.ai.GenerativeModel,
+            timeoutMs: Long
+        ): String {
+            val sb = StringBuilder()
+            withTimeout(timeoutMs) {
+                model.generateContentStream(inputContent).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+            }
+            val collected = sb.toString().trim()
+            if (collected.isBlank()) {
+                throw IllegalStateException("Empty meal analysis returned.")
+            }
+            return collected
+        }
+
+        val primaryModel = when {
+            modelOverride == MODEL_ID || modelOverride.isBlank() -> mealPhotoModel
+            modelOverride == FALLBACK_MODEL_ID -> mealPhotoFallbackModel
+            else -> Firebase.ai.generativeModel(
                 modelName = modelOverride,
                 generationConfig = generationConfig {
+                    maxOutputTokens = 4096
                     responseMimeType = "application/json"
                     responseSchema = mealPhotoSchema
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = if (modelOverride.contains("lite", ignoreCase = true)) {
+                            ThinkingLevel.MINIMAL
+                        } else {
+                            ThinkingLevel.LOW
+                        }
+                    }
                 }
             )
         }
 
-        val response = withTimeout(60_000L) {
-            activeModel.generateContent(
-                content {
-                    image(scaled)
-                    text(prompt)
-                }
-            )
+        val raw = try {
+            runMealStream(primaryModel, timeoutMs = 25_000L)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (primaryErr: Exception) {
+            Log.w(TAG, "Primary meal photo model ($modelOverride) failed; failing over to $FALLBACK_MODEL_ID", primaryErr)
+            if (primaryModel === mealPhotoFallbackModel) throw primaryErr
+            runMealStream(mealPhotoFallbackModel, timeoutMs = 35_000L)
         }
-        val raw = response.text ?: throw IllegalStateException("Empty meal analysis returned.")
-        val obj = JSONObject(raw)
+
+        val jsonBody = extractJsonObjectText(raw)
+        val obj = JSONObject(jsonBody)
         val itemsArr = obj.optJSONArray("detectedItems")
         val items = buildList {
             if (itemsArr != null) {
@@ -364,22 +411,47 @@ object FirebaseGeminiService {
             proteinGrams = obj.optInt("proteinGrams", 15).coerceAtLeast(0),
             carbsGrams = obj.optInt("carbsGrams", 35).coerceAtLeast(0),
             fatGrams = obj.optInt("fatGrams", 12).coerceAtLeast(0),
-            healthVerdict = obj.optString("healthVerdict", "MODERATE"),
+            healthVerdict = obj.optString("healthVerdict", "MODERATE").uppercase().let {
+                if (it in setOf("GOOD_CHOICE", "MODERATE", "LIMIT")) it else "MODERATE"
+            },
             recommendationReason = obj.optString("recommendationReason"),
             improvementTip = obj.optString("improvementTip")
         )
     }
 
+    private fun extractJsonObjectText(raw: String): String {
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+    }
+
     fun parseChatSections(rawText: String, query: String): ParsedChatSections {
-        val actionRegex = Regex("""\[\[ACTION:([A-Z_]+)]]""")
-        val extractedActions = actionRegex.findAll(rawText)
-            .map { it.groupValues[1].trim().uppercase() }
-            .filter { it in VALID_ACTION_TAGS }
+        val actionRegex = Regex("""\[\[ACTION:([A-Za-z0-9_:\- ]+)]]""")
+        val llmExtractedActions = actionRegex.findAll(rawText)
+            .map { it.groupValues[1].trim() }
+            .filter { RuhZenaInAppRouter.isValidActionTag(it) }
+            .distinct()
+            .take(4)
+            .toList()
+
+        val titleTagRegex = Regex("""\[\[CHAT_TITLE:([^\]]+)]]""")
+        val videoTagRegex = Regex("""\[\[VIDEO:([^|\]]+)\|(https?://[^\]]+)]]""", RegexOption.IGNORE_CASE)
+        val extractedVideoTags = videoTagRegex.findAll(rawText)
+            .map { "${it.groupValues[1].trim()}|${it.groupValues[2].trim().trimEnd('.', ',', ';', ')')}" }
             .distinct()
             .take(3)
             .toList()
 
-        val sanitizedText = actionRegex.replace(rawText, "").trim()
+        val sanitizedText = actionRegex.replace(rawText, "")
+            .replace(titleTagRegex, "")
+            .replace(videoTagRegex, "")
+            .trim()
 
         val explanationMarker = Regex("""(?im)^#{2,3}\s*explanation.*$""")
         val sourcesMarker = Regex("""(?im)^#{2,3}\s*sources.*$""")
@@ -447,26 +519,46 @@ object FirebaseGeminiService {
             }
         }.distinct().take(8)
 
+        val resolvedMain = mainReply.ifBlank { sanitizedText.trim() }
+        val mergedActions = RuhZenaInAppRouter.detectInAppActions(
+            userQuery = query,
+            aiReply = resolvedMain,
+            llmEmittedTags = llmExtractedActions
+        )
+
         return ParsedChatSections(
-            mainReply = mainReply.ifBlank { sanitizedText.trim() },
+            mainReply = resolvedMain,
             explanation = explanation,
             citedSources = extractedSources,
             topic = query.trim().take(60),
-            actionTags = extractedActions
+            actionTags = mergedActions,
+            videoLinks = extractedVideoTags
         )
     }
 
+    fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            bitmap.config == Bitmap.Config.HARDWARE
+        ) {
+            return runCatching {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+            }.getOrDefault(bitmap)
+        }
+        return bitmap
+    }
+
     private fun scaleBitmapIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
-        val longest = max(bitmap.width, bitmap.height)
-        if (longest <= maxDim) return bitmap
+        val safeBitmap = ensureSoftwareBitmap(bitmap)
+        val longest = max(safeBitmap.width, safeBitmap.height)
+        if (longest <= maxDim) return safeBitmap
         val ratio = maxDim.toFloat() / longest.toFloat()
-        val w = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
-        val h = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+        val w = (safeBitmap.width * ratio).roundToInt().coerceAtLeast(1)
+        val h = (safeBitmap.height * ratio).roundToInt().coerceAtLeast(1)
         return try {
-            Bitmap.createScaledBitmap(bitmap, w, h, true)
+            Bitmap.createScaledBitmap(safeBitmap, w, h, true)
         } catch (e: Exception) {
             Log.w(TAG, "Bitmap scaling fallback", e)
-            bitmap
+            safeBitmap
         }
     }
 }

@@ -273,7 +273,8 @@ fun solveFkSkeleton(
     isFemale: Boolean,
     scaleMultiplier: Float = 1.0f,
     breathPhase: Float = 0f,
-    ikLocks: IkTargetLocks? = null
+    ikLocks: IkTargetLocks? = null,
+    physics: BiomechanicalTelemetry = BiomechanicalTelemetry()
 ): SolvedFkSkeleton {
     // Master anatomical head-height unit (~1/7.8 of standing human height)
     val u = (canvasSize.minDimension * 0.106f * scaleMultiplier).coerceAtLeast(18f)
@@ -293,20 +294,32 @@ fun solveFkSkeleton(
     val thighLen = u * (if (isFemale) 2.02f else 2.10f)
     val shinLen = u * (if (isFemale) 1.94f else 2.04f)
 
-    val breathLift = sin(breathPhase * 2f * PI.toFloat()) * u * 0.025f
+    // Real diaphragmatic breathing lift + subtle isometric neuromuscular stabilization
+    val breathSignal = if (abs(physics.breathExpansion) > 0.001f) physics.breathExpansion else sin(breathPhase * 2f * PI.toFloat())
+    val breathLift = breathSignal * u * 0.036f
+    val jitterY = physics.isometricMicroJitterU * u
+    val facingSign = if (pose.facingRight) 1f else -1f
 
-    // 1. Multi-segment flexible spine chain
-    val rawPelvis = Offset(canvasSize.width * pose.rootXNorm, floorY - u * 4.0f)
-    val lumbarAngle = pose.pelvisTiltDeg + pose.spineFlexDeg * 0.35f + pose.lumbarFlexBias
+    // Landing shock absorption flexes knees & hips dynamically on foot strike (only when grounded/standing)
+    val canAbsorbKnee = pose.contactMode == GroundContactMode.FEET_ONLY || pose.contactMode == GroundContactMode.ALL_EXTREMITIES
+    val absorbDeg = if (canAbsorbKnee) physics.landingCompression * 18f else 0f
+    val dynamicSpineLean = if (canAbsorbKnee) physics.landingCompression * 6f * facingSign else 0f
+
+    // 1. Multi-segment flexible spine chain with real CoM horizontal counter-shift
+    val rawPelvis = Offset(
+        canvasSize.width * pose.rootXNorm + physics.comShiftXU * u * facingSign,
+        floorY - u * 4.0f + jitterY
+    )
+    val lumbarAngle = pose.pelvisTiltDeg + pose.spineFlexDeg * 0.35f + pose.lumbarFlexBias + dynamicSpineLean * 0.45f
     val rawLumbar = stepJoint(rawPelvis, lumbarLen, lumbarAngle)
-    val thoracicAngle = lumbarAngle + pose.spineFlexDeg * 0.40f + pose.thoracicFlexBias
-    val rawThoracic = stepJoint(rawLumbar, thoracicLen + breathLift * 0.5f, thoracicAngle)
+    val thoracicAngle = lumbarAngle + pose.spineFlexDeg * 0.40f + pose.thoracicFlexBias + dynamicSpineLean * 0.55f
+    val rawThoracic = stepJoint(rawLumbar, thoracicLen + breathLift * 0.55f, thoracicAngle)
     val chestAngle = thoracicAngle + pose.spineFlexDeg * 0.25f
-    val rawChest = stepJoint(rawThoracic, upperChestLen + breathLift * 0.5f, chestAngle)
-    val neckAngle = chestAngle + pose.neckBendDeg * 0.55f
+    val rawChest = stepJoint(rawThoracic, upperChestLen + breathLift * 0.65f, chestAngle)
+    val neckAngle = chestAngle + pose.neckBendDeg * 0.55f - dynamicSpineLean * 0.35f
     val rawNeckBase = stepJoint(rawChest, neckBaseLen, neckAngle)
     val rawNeckTop = stepJoint(rawNeckBase, neckTopLen, neckAngle + pose.neckBendDeg * 0.20f)
-    val headAngle = chestAngle + pose.neckBendDeg
+    val headAngle = chestAngle + pose.neckBendDeg - dynamicSpineLean * 0.45f
     val rawHead = stepJoint(rawNeckTop, headCenterLen, headAngle)
 
     // 2. Clavicle, Shoulder & Hip anatomical sockets
@@ -368,15 +381,22 @@ fun solveFkSkeleton(
     var rawFarWrist = stepJoint(rawFarElbow, forearmLen, farForearmAngle)
     var rawFarHand = stepJoint(rawFarWrist, handLen, farForearmAngle + pose.farWristBendDeg)
 
-    var rawNearKnee = stepJoint(rawNearHip, thighLen, pose.nearHipDeg)
-    val nearShinAngle = pose.nearHipDeg + pose.nearKneeFlexDeg
-    var rawNearAnkle = stepJoint(rawNearKnee, shinLen, nearShinAngle)
-    var (rawNearHeel, rawNearBall, rawNearFoot) = solveArticulatedFoot(rawNearAnkle, pose.nearAnkleDeg, pose.nearHeelLift, u)
+    val effNearHipDeg = pose.nearHipDeg - absorbDeg * 0.55f * facingSign
+    val effNearKneeFlex = pose.nearKneeFlexDeg + absorbDeg * 1.15f * facingSign
+    val effFarHipDeg = pose.farHipDeg - absorbDeg * 0.55f * facingSign
+    val effFarKneeFlex = pose.farKneeFlexDeg + absorbDeg * 1.15f * facingSign
+    val effNearHeelLift = (pose.nearHeelLift + physics.footRollPhase * 0.22f).coerceIn(0f, 1f)
+    val effFarHeelLift = (pose.farHeelLift + physics.footRollPhase * 0.14f).coerceIn(0f, 1f)
 
-    var rawFarKnee = stepJoint(rawFarHip, thighLen, pose.farHipDeg)
-    val farShinAngle = pose.farHipDeg + pose.farKneeFlexDeg
+    var rawNearKnee = stepJoint(rawNearHip, thighLen, effNearHipDeg)
+    val nearShinAngle = effNearHipDeg + effNearKneeFlex
+    var rawNearAnkle = stepJoint(rawNearKnee, shinLen, nearShinAngle)
+    var (rawNearHeel, rawNearBall, rawNearFoot) = solveArticulatedFoot(rawNearAnkle, pose.nearAnkleDeg, effNearHeelLift, u)
+
+    var rawFarKnee = stepJoint(rawFarHip, thighLen, effFarHipDeg)
+    val farShinAngle = effFarHipDeg + effFarKneeFlex
     var rawFarAnkle = stepJoint(rawFarKnee, shinLen, farShinAngle)
-    var (rawFarHeel, rawFarBall, rawFarFoot) = solveArticulatedFoot(rawFarAnkle, pose.farAnkleDeg, pose.farHeelLift, u)
+    var (rawFarHeel, rawFarBall, rawFarFoot) = solveArticulatedFoot(rawFarAnkle, pose.farAnkleDeg, effFarHeelLift, u)
 
     // 4. Whole-body Grounding / World-Pin Translation
     val shiftVec: Offset = when {
@@ -426,7 +446,9 @@ fun solveFkSkeleton(
                 )
             }
             val lowestContactY = contactPoints.maxOrNull() ?: rawNearAnkle.y
-            Offset(0f, (floorY - lowestContactY) + pose.rootYBias * u)
+            // True ballistic parabolic flight lift (-gravityFlightLiftU * u) raises figure cleanly off floor!
+            val ballisticLiftY = -physics.gravityFlightLiftU * u
+            Offset(0f, (floorY - lowestContactY) + pose.rootYBias * u + ballisticLiftY)
         }
     }
 
@@ -764,7 +786,8 @@ fun DrawScope.drawAnatomicalAthleticHuman(
     showMuscleFocus: Boolean,
     muscleActivation: Float,
     floorY: Float,
-    phase: Float
+    phase: Float,
+    physics: BiomechanicalTelemetry = BiomechanicalTelemetry()
 ) {
     drawUnifiedAnatomicalHuman(
         skel = skel,
@@ -775,7 +798,8 @@ fun DrawScope.drawAnatomicalAthleticHuman(
         showMuscleFocus = showMuscleFocus,
         muscleActivation = muscleActivation,
         floorY = floorY,
-        phase = phase
+        phase = phase,
+        physics = physics
     )
 }
 
@@ -798,7 +822,8 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
     isWudu: Boolean = false,
     wetZone: WuduWetZone = WuduWetZone.NONE,
     clothDrag: Float = 0f,
-    taslimYaw: Float = 0f
+    taslimYaw: Float = 0f,
+    physics: BiomechanicalTelemetry = BiomechanicalTelemetry()
 ) {
     val u = skel.unit
     val ink = Color(0xFF0A0E17)
@@ -847,59 +872,114 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
     val shoeSh = Color(0xFF495466)
     val goldTrim = Color(0xFFE5C47E)
 
+    // Individual physiological muscle activation driven by real BiomechanicalTelemetry
     val glowColor = if (showMuscleFocus && !isPrayer) palette.gold else Color.Transparent
-    val pulse = (0.55f + 0.45f * muscleActivation).coerceIn(0.2f, 1f)
-    val chestArmGlow = if (showMuscleFocus && !isPrayer && (activeZone == MuscleZone.CHEST_ARMS || activeZone == MuscleZone.FULL_BODY)) pulse else 0f
-    val coreGlow = if (showMuscleFocus && !isPrayer && (activeZone == MuscleZone.CORE || activeZone == MuscleZone.SPINE_BACK || activeZone == MuscleZone.FULL_BODY)) pulse else 0f
-    val legGlow = if (showMuscleFocus && !isPrayer && (activeZone == MuscleZone.LEGS_GLUTES || activeZone == MuscleZone.FULL_BODY)) pulse else 0f
+    val focusScale = if (showMuscleFocus && !isPrayer) 1f else 0f
+    val pecGlow = (physics.pecTension * focusScale).coerceIn(0f, 1f)
+    val deltGlow = (physics.deltTension * focusScale).coerceIn(0f, 1f)
+    val armGlow = (max(physics.bicepTension, physics.tricepTension) * focusScale).coerceIn(0f, 1f)
+    val forearmGlow = (physics.forearmTension * focusScale).coerceIn(0f, 1f)
+    val coreGlow = (physics.coreTension * focusScale).coerceIn(0f, 1f)
+    val quadGlow = (max(physics.quadTension, physics.hamTension) * focusScale).coerceIn(0f, 1f)
+    val calfGlow = (physics.calfTension * focusScale).coerceIn(0f, 1f)
 
     val wetHands = if (wetZone == WuduWetZone.HANDS || wetZone == WuduWetZone.ARMS || wetZone == WuduWetZone.FACE) 1f else 0f
     val wetArms = if (wetZone == WuduWetZone.ARMS) 1f else 0f
     val wetFace = if (wetZone == WuduWetZone.FACE) 1f else 0f
     val wetFeet = if (wetZone == WuduWetZone.FEET) 1f else 0f
 
-    // Grounded elliptical cast shadow anchored directly beneath body center of mass
-    val massX = (skel.pelvis.x + skel.chest.x + skel.nearAnkle.x) / 3f
-    val bodySpread = max(abs(skel.head.x - skel.nearFoot.x), u * 2.2f)
+    // 0. Weighted Anatomical Center-of-Mass (CoM) Altitude-Scaled Ground Shadow & Impact Shockwave
+    val comX = skel.pelvis.x * 0.36f + skel.thoracic.x * 0.28f + skel.head.x * 0.08f +
+        skel.nearKnee.x * 0.10f + skel.farKnee.x * 0.08f + skel.nearElbow.x * 0.05f + skel.farElbow.x * 0.05f
+    val lowestFootY = max(max(skel.nearFoot.y, skel.farFoot.y), max(skel.nearHeel.y, skel.farHeel.y))
+    val altitudeNorm = ((floorY - lowestFootY) / (u * 1.4f)).coerceIn(0f, 1f)
+    val shadowScale = 1f - altitudeNorm * 0.28f
+    val shadowAlpha = (0.68f - altitudeNorm * 0.34f).coerceIn(0.22f, 0.72f)
+    val bodySpread = max(abs(skel.head.x - skel.nearFoot.x), u * 2.2f) * shadowScale
+
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.22f), Color.Transparent),
-            center = Offset(massX, floorY + u * 0.04f),
-            radius = bodySpread * 0.72f
+            colors = listOf(Color.Black.copy(alpha = shadowAlpha), Color.Black.copy(alpha = shadowAlpha * 0.35f), Color.Transparent),
+            center = Offset(comX, floorY + u * 0.04f),
+            radius = bodySpread * 0.74f
         ),
-        topLeft = Offset(massX - bodySpread * 0.65f, floorY - u * 0.14f),
-        size = Size(bodySpread * 1.30f, u * 0.34f)
+        topLeft = Offset(comX - bodySpread * 0.66f, floorY - u * 0.14f),
+        size = Size(bodySpread * 1.32f, u * 0.34f * shadowScale)
     )
 
-    // Dynamic muscle flexion bulges respond directly to real joint angles!
-    val nearBicepFlex = (abs(skel.nearElbowFlexDeg) / 110f).coerceIn(0f, 1f)
-    val farBicepFlex = (abs(skel.farElbowFlexDeg) / 110f).coerceIn(0f, 1f)
-    val nearQuadFlex = (abs(skel.nearKneeFlexDeg) / 110f).coerceIn(0f, 1f)
-    val thighW = u * (if (isFemale) 0.43f else 0.47f)
+    // Tight dark contact-occlusion shadows directly under planted feet/hands
+    if (altitudeNorm < 0.12f) {
+        val contactAlpha = (0.48f * (1f - altitudeNorm / 0.12f)).coerceIn(0f, 0.50f)
+        drawOval(
+            color = Color.Black.copy(alpha = contactAlpha),
+            topLeft = Offset(skel.nearBall.x - u * 0.42f, floorY - u * 0.05f),
+            size = Size(u * 0.84f, u * 0.13f)
+        )
+        drawOval(
+            color = Color.Black.copy(alpha = contactAlpha * 0.85f),
+            topLeft = Offset(skel.farBall.x - u * 0.38f, floorY - u * 0.05f),
+            size = Size(u * 0.76f, u * 0.12f)
+        )
+    }
+
+    // Ground-reaction landing impact ripple ring on plyo/stride touchdown
+    if (physics.landingImpactRipple > 0.02f && physics.landingImpactRipple < 0.98f) {
+        val rProg = physics.landingImpactRipple
+        val rippleRx = u * (0.75f + rProg * 2.15f)
+        val rippleRy = u * (0.14f + rProg * 0.24f)
+        drawOval(
+            color = palette.accentSoft.copy(alpha = (1f - rProg) * 0.52f),
+            topLeft = Offset(comX - rippleRx, floorY - rippleRy * 0.5f),
+            size = Size(rippleRx * 2f, rippleRy),
+            style = Stroke(width = 2.2f * (1f - rProg * 0.6f))
+        )
+    }
+
+    // Subtle grounded CoM balance anchor cue during athletic exercises
+    if (physics.showComBalanceGuide && !isPrayer) {
+        drawCircle(
+            color = palette.gold.copy(alpha = 0.45f),
+            radius = 3.2f,
+            center = Offset(comX, floorY + 2f)
+        )
+    }
+
+    // Dynamic muscle flexion bulges respond directly to real joint angles + neuromuscular tension!
+    val nearBicepFlex = ((abs(skel.nearElbowFlexDeg) / 108f) * 0.72f + physics.bicepTension * 0.38f).coerceIn(0f, 1.15f)
+    val farBicepFlex = ((abs(skel.farElbowFlexDeg) / 108f) * 0.72f + physics.bicepTension * 0.32f).coerceIn(0f, 1.10f)
+    val nearTricepExt = ((1f - (abs(skel.nearElbowFlexDeg) / 115f).coerceIn(0f, 1f)) * 0.55f + physics.tricepTension * 0.55f).coerceIn(0f, 1.15f)
+    val nearQuadFlex = ((abs(skel.nearKneeFlexDeg) / 105f) * 0.62f + physics.quadTension * 0.48f).coerceIn(0f, 1.15f)
+    val nearCalfLoad = (skel.nearHeelLift * 0.55f + physics.calfTension * 0.55f).coerceIn(0f, 1.15f)
+
+    val thighW = u * (if (isFemale) 0.44f else 0.49f)
     val kneeW = u * 0.28f
-    val ankleW = u * 0.17f
-    val upperArmW = u * (if (isFemale) 0.27f else 0.33f)
-    val elbowW = u * (if (isFemale) 0.21f else 0.24f)
+    val ankleW = u * 0.165f
+    val upperArmW = u * (if (isFemale) 0.28f else 0.34f)
+    val elbowW = u * (if (isFemale) 0.21f else 0.245f)
     val wristW = u * 0.14f
 
     // 1. FAR LEG (Quad -> Calf -> Articulated Foot / Shoe)
     drawSculptedMuscleSegment(
         start = skel.farHip, end = skel.farKnee,
         rStart = thighW * 0.94f, rEnd = kneeW * 0.94f,
-        anteriorBulge = u * 0.14f, posteriorBulge = u * 0.09f, bulgePosition = 0.42f,
+        anteriorBulge = u * (0.15f + physics.quadTension * 0.05f),
+        posteriorBulge = u * (0.10f + physics.hamTension * 0.04f),
+        bulgePosition = 0.42f,
         baseColor = farPantBase, shadowColor = farPantSh, highlightColor = farPantHi,
-        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = legGlow * 0.60f,
+        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = quadGlow * 0.60f,
         drawFabricWeave = true
     )
     val farLowerBare = isWudu && wetZone == WuduWetZone.FEET && !isFemale
     drawSculptedMuscleSegment(
         start = skel.farKnee, end = skel.farAnkle,
         rStart = kneeW * 0.92f, rEnd = ankleW * 0.94f,
-        anteriorBulge = u * 0.02f, posteriorBulge = u * 0.14f, bulgePosition = 0.34f,
+        anteriorBulge = u * 0.025f,
+        posteriorBulge = u * (0.15f + physics.calfTension * 0.06f),
+        bulgePosition = 0.31f,
         baseColor = if (farLowerBare) farSkinBase else farPantBase,
         shadowColor = if (farLowerBare) farSkinSh else farPantSh,
         highlightColor = if (farLowerBare) skinBase else farPantHi,
-        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = legGlow * 0.50f,
+        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = calfGlow * 0.52f,
         wetSheenAlpha = wetFeet * 0.7f
     )
     if (isPrayer) {
@@ -912,16 +992,20 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
     drawSculptedMuscleSegment(
         start = skel.farShoulder, end = skel.farElbow,
         rStart = upperArmW * 0.94f, rEnd = elbowW * 0.94f,
-        anteriorBulge = u * (0.06f + farBicepFlex * 0.09f), posteriorBulge = u * 0.08f, bulgePosition = 0.44f,
+        anteriorBulge = u * (0.07f + farBicepFlex * 0.10f),
+        posteriorBulge = u * (0.08f + physics.tricepTension * 0.06f),
+        bulgePosition = 0.44f,
         baseColor = farTopBase, shadowColor = farTopSh, highlightColor = farTopHi,
-        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = chestArmGlow * 0.55f,
+        inkColor = ink, activeGlowColor = glowColor, activeGlowAlpha = armGlow * 0.55f,
         drawFabricWeave = true
     )
     val farForearmSkin = (!isFemale && (!isPrayer || isWudu))
     drawSculptedMuscleSegment(
         start = skel.farElbow, end = skel.farWrist,
         rStart = elbowW * 0.92f, rEnd = wristW * 0.94f,
-        anteriorBulge = u * 0.07f, posteriorBulge = u * 0.04f, bulgePosition = 0.30f,
+        anteriorBulge = u * (0.08f + physics.forearmTension * 0.03f),
+        posteriorBulge = u * 0.05f,
+        bulgePosition = 0.28f,
         baseColor = if (farForearmSkin) farSkinBase else farTopBase,
         shadowColor = if (farForearmSkin) farSkinSh else farTopSh,
         highlightColor = if (farForearmSkin) skinBase else farTopHi,
@@ -932,6 +1016,7 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
     drawDetailedSculptedHand(skel.farWrist, skel.farHand, u, farSkinBase, farSkinSh, skinBase, ink, skel.handStyle, wetHands * 0.8f)
 
     // 3. CONTINUOUS MULTI-SEGMENT FLEXIBLE TORSO (Pelvis -> Lumbar -> Thoracic -> Chest)
+    val effectiveClothDrag = clothDrag + physics.clothInertia * 0.45f
     if (isPrayer) {
         drawUnifiedPrayerRobeTorso(
             skel = skel,
@@ -945,7 +1030,7 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
             rim = rim,
             floorY = floorY,
             phase = phase,
-            clothDrag = clothDrag
+            clothDrag = effectiveClothDrag
         )
     } else {
         drawFlexibleAthleticTorso(
@@ -960,22 +1045,42 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
             rim = rim,
             glowColor = glowColor,
             coreGlow = coreGlow,
-            chestGlow = chestArmGlow
+            chestGlow = pecGlow,
+            physics = physics
         )
     }
 
-    // 4. NECK (with Sternocleidomastoid detail) & SCULPTED LIFELIKE HEAD
+    // 4. NECK (with Trapezius & Sternocleidomastoid tendons) & SCULPTED LIFELIKE HEAD
     val neckCovered = isFemale
     drawSculptedMuscleSegment(
         start = skel.chest, end = skel.neck,
-        rStart = u * 0.27f, rEnd = u * 0.21f,
-        anteriorBulge = u * 0.03f, posteriorBulge = u * 0.03f,
+        rStart = u * 0.28f, rEnd = u * 0.21f,
+        anteriorBulge = u * 0.035f, posteriorBulge = u * 0.045f,
         baseColor = if (neckCovered) Color(0xFFDCE4F0) else skinBase,
         shadowColor = if (neckCovered) Color(0xFF8393AA) else skinSh,
         highlightColor = if (neckCovered) Color(0xFFF4F7FC) else skinHi,
         inkColor = ink,
         drawMuscleGroove = !neckCovered
     )
+    // Sternocleidomastoid (SCM) diagonal tendon definition on exposed neck
+    if (!neckCovered) {
+        val neckDir = unitVec(skel.chest, skel.neck)
+        val neckPerp = Offset(-neckDir.y, neckDir.x)
+        drawLine(
+            color = skinSh.copy(alpha = 0.56f),
+            start = skel.neck - neckPerp * (u * 0.08f),
+            end = skel.chest + neckPerp * (u * 0.14f),
+            strokeWidth = 1.45f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = skinHi.copy(alpha = 0.42f),
+            start = skel.neck - neckPerp * (u * 0.04f),
+            end = skel.chest + neckPerp * (u * 0.17f),
+            strokeWidth = 1.0f,
+            cap = StrokeCap.Round
+        )
+    }
     drawUnifiedLifelikeHead(
         skel = skel,
         isFemale = isFemale,
@@ -986,74 +1091,186 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
         goldTrim = goldTrim,
         ink = ink,
         rim = rim,
-        clothDrag = clothDrag,
+        clothDrag = effectiveClothDrag,
         taslimYaw = taslimYaw,
         wetFaceAlpha = wetFace,
         wetHeadAlpha = if (wetZone == WuduWetZone.HEAD) 1f else 0f
     )
 
-    // 5. NEAR LEG (Sculpted Quad/Hamstring -> Patella Knee Cap -> Gastrocnemius Calf -> Foot/Shoe)
+    // 5. NEAR LEG (Sculpted Quad Teardrop / Hamstring / IT-Band -> Patella Knee Cap -> Twin-Head Gastrocnemius Calf -> Achilles -> Foot/Shoe)
     drawSculptedMuscleSegment(
         start = skel.nearHip, end = skel.nearKnee,
         rStart = thighW, rEnd = kneeW,
-        anteriorBulge = u * (0.16f + nearQuadFlex * 0.05f), posteriorBulge = u * 0.11f, bulgePosition = 0.40f,
+        anteriorBulge = u * (0.17f + nearQuadFlex * 0.08f),
+        posteriorBulge = u * (0.12f + physics.hamTension * 0.06f),
+        bulgePosition = 0.39f,
         baseColor = pantBase, shadowColor = pantSh, highlightColor = pantHi,
-        inkColor = ink, rimColor = rim.copy(alpha = 0.48f),
-        activeGlowColor = glowColor, activeGlowAlpha = legGlow,
+        inkColor = ink, rimColor = rim.copy(alpha = 0.50f),
+        activeGlowColor = glowColor, activeGlowAlpha = quadGlow,
         drawFabricWeave = true,
         drawMuscleGroove = !isPrayer
     )
-    // Subtle anatomical knee / patella contour highlight
+    // Anatomical Quadriceps Vastus Lateralis teardrop & IT-Band highlight contour
+    if (!isPrayer) {
+        val thighDir = unitVec(skel.nearHip, skel.nearKnee)
+        val thighPerp = Offset(-thighDir.y, thighDir.x)
+        val quadTearCenter = lerpOffset(skel.nearHip, skel.nearKnee, 0.70f) + thighPerp * (thighW * 0.36f)
+        drawLine(
+            color = pantHi.copy(alpha = 0.38f + physics.quadTension * 0.25f),
+            start = lerpOffset(skel.nearHip, skel.nearKnee, 0.24f) + thighPerp * (thighW * 0.32f),
+            end = quadTearCenter,
+            strokeWidth = (u * 0.11f).coerceIn(2.2f, 4.8f),
+            cap = StrokeCap.Round
+        )
+        // Hamstring separation contour along posterior thigh
+        drawLine(
+            color = pantSh.copy(alpha = 0.62f),
+            start = lerpOffset(skel.nearHip, skel.nearKnee, 0.18f) - thighPerp * (thighW * 0.14f),
+            end = lerpOffset(skel.nearHip, skel.nearKnee, 0.84f) - thighPerp * (kneeW * 0.18f),
+            strokeWidth = 1.6f,
+            cap = StrokeCap.Round
+        )
+    }
+    // Sculpted anatomical Patella (kneecap) bone landmark
+    val kneeDir = unitVec(skel.nearHip, skel.nearKnee)
+    val kneePerp = Offset(-kneeDir.y, kneeDir.x)
+    val patellaCenter = skel.nearKnee + kneePerp * (kneeW * 0.36f)
     drawCircle(
         brush = Brush.radialGradient(
-            listOf(pantHi.copy(alpha = 0.45f), Color.Transparent),
-            center = skel.nearKnee,
-            radius = kneeW * 0.95f
+            listOf(pantHi.copy(alpha = 0.56f), pantBase.copy(alpha = 0.18f), Color.Transparent),
+            center = patellaCenter,
+            radius = kneeW * 0.72f
         ),
-        radius = kneeW * 0.85f,
-        center = skel.nearKnee
+        radius = kneeW * 0.65f,
+        center = patellaCenter
     )
     val nearLowerBare = isWudu && wetZone == WuduWetZone.FEET && !isFemale
     drawSculptedMuscleSegment(
         start = skel.nearKnee, end = skel.nearAnkle,
         rStart = kneeW * 0.96f, rEnd = ankleW,
-        anteriorBulge = u * 0.03f, posteriorBulge = u * 0.17f, bulgePosition = 0.34f,
+        anteriorBulge = u * 0.035f,
+        posteriorBulge = u * (0.18f + nearCalfLoad * 0.08f),
+        bulgePosition = 0.30f,
         baseColor = if (nearLowerBare) skinBase else pantBase,
         shadowColor = if (nearLowerBare) skinSh else pantSh,
         highlightColor = if (nearLowerBare) skinHi else pantHi,
-        inkColor = ink, rimColor = rim.copy(alpha = 0.38f),
-        activeGlowColor = glowColor, activeGlowAlpha = legGlow * 0.85f,
+        inkColor = ink, rimColor = rim.copy(alpha = 0.42f),
+        activeGlowColor = glowColor, activeGlowAlpha = calfGlow,
         drawFabricWeave = !nearLowerBare,
         drawMuscleGroove = !isPrayer || nearLowerBare,
         wetSheenAlpha = wetFeet
     )
+    // Twin-Head Gastrocnemius diamond & tapered Achilles tendon definition
+    if (!isPrayer || nearLowerBare) {
+        val shinDir = unitVec(skel.nearKnee, skel.nearAnkle)
+        val shinPerp = Offset(-shinDir.y, shinDir.x)
+        val calfPeak = lerpOffset(skel.nearKnee, skel.nearAnkle, 0.32f) - shinPerp * (kneeW * 0.48f)
+        val achillesTop = lerpOffset(skel.nearKnee, skel.nearAnkle, 0.56f) - shinPerp * (ankleW * 0.52f)
+        val achillesBot = skel.nearHeel
+        val calfShadow = if (nearLowerBare) skinSh else pantSh
+        val calfHi = if (nearLowerBare) skinHi else pantHi
+        drawLine(
+            color = calfShadow.copy(alpha = 0.60f),
+            start = calfPeak,
+            end = achillesTop,
+            strokeWidth = 1.55f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = calfHi.copy(alpha = 0.36f + physics.calfTension * 0.25f),
+            start = achillesTop,
+            end = achillesBot,
+            strokeWidth = 1.65f,
+            cap = StrokeCap.Round
+        )
+    }
     if (isPrayer) {
         drawBareArticulatedFoot(skel.nearAnkle, skel.nearHeel, skel.nearBall, skel.nearFoot, u, skinBase, skinSh, skinHi, ink, wetFeet)
     } else {
         drawArticulatedAthleticShoe(skel.nearAnkle, skel.nearHeel, skel.nearBall, skel.nearFoot, u, shoeBase, shoeSh, shoeHi, ink)
     }
 
-    // 6. NEAR ARM (Deltoid Cap -> Flexing Bicep/Tricep -> Brachioradialis Forearm -> Detailed Hand)
+    // 6. NEAR ARM (3-Head Deltoid Cap -> Flexing Biceps Peak & Triceps Horseshoe -> Brachioradialis Forearm -> Articulated Hand)
     drawSculptedMuscleSegment(
         start = skel.nearShoulder, end = skel.nearElbow,
         rStart = upperArmW, rEnd = elbowW,
-        anteriorBulge = u * (0.08f + nearBicepFlex * 0.12f), posteriorBulge = u * 0.09f, bulgePosition = 0.43f,
+        anteriorBulge = u * (0.09f + nearBicepFlex * 0.14f),
+        posteriorBulge = u * (0.09f + nearTricepExt * 0.11f),
+        bulgePosition = 0.44f,
         baseColor = topBase, shadowColor = topSh, highlightColor = topHi,
-        inkColor = ink, rimColor = rim.copy(alpha = 0.65f),
-        activeGlowColor = glowColor, activeGlowAlpha = chestArmGlow,
+        inkColor = ink, rimColor = rim.copy(alpha = 0.68f),
+        activeGlowColor = glowColor, activeGlowAlpha = armGlow,
         drawFabricWeave = true,
         drawMuscleGroove = !isPrayer
     )
-    // Sculpted deltoid shoulder cap fusing clavicle/torso cleanly into arm
-    drawCircle(
+    // Triceps lateral-head horseshoe & biceps brachialis separation on athletic upper arm
+    if (!isPrayer) {
+        val armDir = unitVec(skel.nearShoulder, skel.nearElbow)
+        val armPerp = Offset(-armDir.y, armDir.x)
+        val tricepHookStart = lerpOffset(skel.nearShoulder, skel.nearElbow, 0.30f) - armPerp * (upperArmW * 0.36f)
+        val tricepHookEnd = lerpOffset(skel.nearShoulder, skel.nearElbow, 0.64f) - armPerp * (elbowW * 0.24f)
+        drawLine(
+            color = topSh.copy(alpha = 0.52f + physics.tricepTension * 0.25f),
+            start = tricepHookStart,
+            end = tricepHookEnd,
+            strokeWidth = 1.6f,
+            cap = StrokeCap.Round
+        )
+        // Biceps peak specular highlight
+        val bicepPeak = lerpOffset(skel.nearShoulder, skel.nearElbow, 0.48f) + armPerp * (upperArmW * (0.34f + nearBicepFlex * 0.15f))
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(topHi.copy(alpha = 0.42f + nearBicepFlex * 0.25f), Color.Transparent),
+                center = bicepPeak,
+                radius = upperArmW * 0.72f
+            ),
+            radius = upperArmW * 0.65f,
+            center = bicepPeak
+        )
+    }
+
+    // Sculpted 3-Head Deltoid Shoulder Cap (anatomical teardrop inserting into deltoid tuberosity!)
+    val armDirForDelt = unitVec(skel.nearShoulder, skel.nearElbow)
+    val armPerpForDelt = Offset(-armDirForDelt.y, armDirForDelt.x)
+    val deltInsert = lerpOffset(skel.nearShoulder, skel.nearElbow, 0.36f)
+    val deltTop = skel.nearShoulder - armDirForDelt * (upperArmW * 0.62f)
+    val deltAnt = skel.nearShoulder + armPerpForDelt * (upperArmW * 1.06f) + armDirForDelt * (upperArmW * 0.14f)
+    val deltPost = skel.nearShoulder - armPerpForDelt * (upperArmW * 1.02f) + armDirForDelt * (upperArmW * 0.10f)
+    val deltoidPath = Path().apply {
+        moveTo(deltTop.x, deltTop.y)
+        quadraticTo(deltAnt.x, deltAnt.y, deltInsert.x + armPerpForDelt.x * upperArmW * 0.30f, deltInsert.y + armPerpForDelt.y * upperArmW * 0.30f)
+        quadraticTo(deltInsert.x, deltInsert.y + armDirForDelt.y * u * 0.08f, deltInsert.x - armPerpForDelt.x * upperArmW * 0.28f, deltInsert.y - armPerpForDelt.y * upperArmW * 0.28f)
+        quadraticTo(deltPost.x, deltPost.y, deltTop.x, deltTop.y)
+        close()
+    }
+    drawPath(
+        path = deltoidPath,
         brush = Brush.radialGradient(
             colors = listOf(topHi, topBase, topSh),
             center = Offset(skel.nearShoulder.x + u * 0.08f, skel.nearShoulder.y - u * 0.08f),
-            radius = upperArmW * 1.18f
-        ),
-        radius = upperArmW * 1.04f,
-        center = skel.nearShoulder
+            radius = upperArmW * 1.32f
+        )
     )
+    if (deltGlow > 0.08f) {
+        drawPath(
+            path = deltoidPath,
+            brush = Brush.radialGradient(
+                colors = listOf(glowColor.copy(alpha = 0.52f * deltGlow), Color.Transparent),
+                center = skel.nearShoulder,
+                radius = upperArmW * 1.28f
+            )
+        )
+    }
+    // Anterior / lateral deltoid head separation ridge
+    drawLine(
+        color = topSh.copy(alpha = 0.45f),
+        start = skel.nearShoulder + armPerpForDelt * (upperArmW * 0.26f),
+        end = deltInsert + armPerpForDelt * (upperArmW * 0.12f),
+        strokeWidth = 1.25f,
+        cap = StrokeCap.Round
+    )
+    drawPath(deltoidPath, color = ink.copy(alpha = 0.85f), style = Stroke(width = 1.45f, join = StrokeJoin.Round))
+
     // Rolled cuff ring during Wudu for Male
     val nearForearmSkin = (!isFemale && (!isPrayer || isWudu))
     if (isWudu && !isFemale) {
@@ -1072,12 +1289,14 @@ fun DrawScope.drawUnifiedAnatomicalHuman(
     drawSculptedMuscleSegment(
         start = skel.nearElbow, end = skel.nearWrist,
         rStart = elbowW * 0.96f, rEnd = wristW,
-        anteriorBulge = u * 0.08f, posteriorBulge = u * 0.05f, bulgePosition = 0.30f,
+        anteriorBulge = u * (0.09f + physics.forearmTension * 0.045f),
+        posteriorBulge = u * (0.055f + physics.forearmTension * 0.03f),
+        bulgePosition = 0.28f,
         baseColor = if (nearForearmSkin) skinBase else topBase,
         shadowColor = if (nearForearmSkin) skinSh else topSh,
         highlightColor = if (nearForearmSkin) skinHi else topHi,
-        inkColor = ink, rimColor = rim.copy(alpha = 0.54f),
-        activeGlowColor = glowColor, activeGlowAlpha = chestArmGlow * 0.55f,
+        inkColor = ink, rimColor = rim.copy(alpha = 0.56f),
+        activeGlowColor = glowColor, activeGlowAlpha = forearmGlow * 0.72f,
         drawFabricWeave = !nearForearmSkin,
         drawMuscleGroove = nearForearmSkin,
         wetSheenAlpha = if (nearForearmSkin) wetArms else 0f
@@ -1100,7 +1319,8 @@ private fun DrawScope.drawFlexibleAthleticTorso(
     rim: Color,
     glowColor: Color,
     coreGlow: Float,
-    chestGlow: Float
+    chestGlow: Float,
+    physics: BiomechanicalTelemetry = BiomechanicalTelemetry()
 ) {
     val u = skel.unit
     val lowerDir = unitVec(skel.pelvis, skel.lumbar)
@@ -1110,16 +1330,17 @@ private fun DrawScope.drawFlexibleAthleticTorso(
     val lowerPerp = Offset(-lowerDir.y, lowerDir.x)
     val midPerp = Offset(-midDir.y, midDir.x)
     val upperPerp = Offset(-upperDir.y, upperDir.x)
+    val breathExpand = physics.breathExpansion * u * 0.045f
 
     if (skel.isFrontalView) {
-        val shW = u * (if (isFemale) 0.78f else 0.98f)
-        val chestW = u * (if (isFemale) 0.68f else 0.86f)
+        val shW = u * (if (isFemale) 0.78f else 1.00f)
+        val chestW = u * (if (isFemale) 0.68f else 0.88f) + breathExpand
         val waistW = u * (if (isFemale) 0.56f else 0.64f)
         val hipW = u * (if (isFemale) 0.78f else 0.68f)
 
         val torsoPath = Path().apply {
             moveTo(skel.chest.x - shW, skel.chest.y)
-            quadraticTo(skel.chest.x, skel.chest.y - u * 0.28f, skel.chest.x + shW, skel.chest.y)
+            quadraticTo(skel.chest.x, skel.chest.y - u * 0.30f, skel.chest.x + shW, skel.chest.y)
             cubicTo(
                 skel.thoracic.x + chestW, skel.thoracic.y,
                 skel.lumbar.x + waistW, skel.lumbar.y,
@@ -1145,44 +1366,63 @@ private fun DrawScope.drawFlexibleAthleticTorso(
             drawPath(
                 torsoPath,
                 brush = Brush.radialGradient(
-                    listOf(glowColor.copy(alpha = 0.42f * max(coreGlow, chestGlow)), Color.Transparent),
+                    listOf(glowColor.copy(alpha = 0.45f * max(coreGlow, chestGlow)), Color.Transparent),
                     center = skel.lumbar,
                     radius = u * 1.55f
                 )
             )
         }
-        // Sculpted pectoral & abdominal seam definition for realistic athletic build
+        // Sculpted Pectoralis Major, Clavicle, Obliques & Rectus Abdominis anatomical shading
         if (!isFemale) {
+            // Left & right pectoral lower sweep arcs
+            val pecY = skel.thoracic.y - u * 0.05f
+            val pecL = Path().apply {
+                moveTo(skel.chest.x - u * 0.06f, pecY - u * 0.04f)
+                quadraticTo(skel.chest.x - chestW * 0.45f, pecY + u * 0.08f, skel.chest.x - chestW * 0.78f, pecY - u * 0.14f)
+            }
+            val pecR = Path().apply {
+                moveTo(skel.chest.x + u * 0.06f, pecY - u * 0.04f)
+                quadraticTo(skel.chest.x + chestW * 0.45f, pecY + u * 0.08f, skel.chest.x + chestW * 0.78f, pecY - u * 0.14f)
+            }
+            drawPath(pecL, color = topSh.copy(alpha = 0.58f + physics.pecTension * 0.22f), style = Stroke(width = 1.75f, cap = StrokeCap.Round))
+            drawPath(pecR, color = topSh.copy(alpha = 0.58f + physics.pecTension * 0.22f), style = Stroke(width = 1.75f, cap = StrokeCap.Round))
+
+            // Linea alba + rectus abdominis tendinous intersections
             drawLine(
-                color = topSh.copy(alpha = 0.55f),
-                start = Offset(skel.thoracic.x - chestW * 0.58f, skel.thoracic.y - u * 0.06f),
-                end = Offset(skel.thoracic.x + chestW * 0.58f, skel.thoracic.y - u * 0.06f),
-                strokeWidth = 1.6f,
+                color = topSh.copy(alpha = 0.42f + physics.coreTension * 0.20f),
+                start = Offset(skel.chest.x, skel.chest.y + u * 0.24f),
+                end = Offset(skel.lumbar.x, skel.lumbar.y + u * 0.28f),
+                strokeWidth = 1.45f,
                 cap = StrokeCap.Round
             )
-            drawLine(
-                color = topSh.copy(alpha = 0.38f),
-                start = Offset(skel.chest.x, skel.chest.y + u * 0.25f),
-                end = Offset(skel.lumbar.x, skel.lumbar.y + u * 0.20f),
-                strokeWidth = 1.4f,
-                cap = StrokeCap.Round
-            )
+            for (row in 0..2) {
+                val frac = 0.28f + row * 0.26f
+                val abY = lerpFloat(skel.thoracic.y, skel.pelvis.y, frac)
+                val abSpan = waistW * (0.44f - row * 0.04f)
+                drawLine(
+                    color = topSh.copy(alpha = 0.30f + physics.coreTension * 0.22f),
+                    start = Offset(skel.lumbar.x - abSpan, abY),
+                    end = Offset(skel.lumbar.x + abSpan, abY),
+                    strokeWidth = 1.25f,
+                    cap = StrokeCap.Round
+                )
+            }
         }
         drawPath(torsoPath, color = ink, style = Stroke(width = 1.85f, join = StrokeJoin.Round))
         return
     }
 
     // Profile / 3/4 Multi-Segment Flexible Spine Torso (bends naturally along lumbar + thoracic joints!)
-    val chestFront = u * (if (isFemale) 0.54f else 0.60f)
-    val chestBack = u * (if (isFemale) 0.46f else 0.54f)
-    val thorFront = u * (if (isFemale) 0.50f else 0.54f)
-    val thorBack = u * (if (isFemale) 0.44f else 0.50f)
-    val waistFront = u * (if (isFemale) 0.37f else 0.40f)
-    val waistBack = u * (if (isFemale) 0.36f else 0.38f)
+    val chestFront = u * (if (isFemale) 0.54f else 0.62f) + breathExpand
+    val chestBack = u * (if (isFemale) 0.46f else 0.55f)
+    val thorFront = u * (if (isFemale) 0.50f else 0.56f) + breathExpand * 0.85f
+    val thorBack = u * (if (isFemale) 0.44f else 0.51f)
+    val waistFront = u * (if (isFemale) 0.37f else 0.41f)
+    val waistBack = u * (if (isFemale) 0.36f else 0.39f)
     val hipFront = u * (if (isFemale) 0.44f else 0.42f)
-    val hipBack = u * (if (isFemale) 0.55f else 0.49f)
+    val hipBack = u * (if (isFemale) 0.56f else 0.51f) + physics.gluteTension * u * 0.04f
 
-    // Pelvis / Glute anchor fused cleanly to hips
+    // Pelvis / Gluteus Maximus anchor fused cleanly to hips
     val pelvisPath = Path().apply {
         moveTo(skel.lumbar.x + lowerPerp.x * waistFront, skel.lumbar.y + lowerPerp.y * waistFront)
         quadraticTo(
@@ -1191,14 +1431,24 @@ private fun DrawScope.drawFlexibleAthleticTorso(
             skel.pelvis.y - lowerDir.y * u * 0.38f + lowerPerp.y * u * 0.16f
         )
         quadraticTo(
-            skel.pelvis.x - lowerDir.x * u * 0.40f - lowerPerp.x * hipBack * 0.72f,
-            skel.pelvis.y - lowerDir.y * u * 0.40f - lowerPerp.y * hipBack * 0.72f,
+            skel.pelvis.x - lowerDir.x * u * 0.42f - lowerPerp.x * hipBack * 0.78f,
+            skel.pelvis.y - lowerDir.y * u * 0.42f - lowerPerp.y * hipBack * 0.78f,
             skel.pelvis.x - lowerPerp.x * hipBack, skel.pelvis.y - lowerPerp.y * hipBack
         )
         lineTo(skel.lumbar.x - lowerPerp.x * waistBack, skel.lumbar.y - lowerPerp.y * waistBack)
         close()
     }
     drawPath(pelvisPath, brush = Brush.linearGradient(listOf(pantBase, pantSh), start = skel.pelvis + lowerPerp * hipFront, end = skel.pelvis - lowerPerp * hipBack))
+    if (physics.gluteTension > 0.35f && glowColor.alpha > 0.01f) {
+        drawPath(
+            pelvisPath,
+            brush = Brush.radialGradient(
+                listOf(glowColor.copy(alpha = 0.40f * physics.gluteTension), Color.Transparent),
+                center = skel.pelvis - lowerPerp * (hipBack * 0.55f),
+                radius = u * 0.75f
+            )
+        )
+    }
     drawPath(pelvisPath, color = ink, style = Stroke(width = 1.75f, join = StrokeJoin.Round))
 
     // Upper & Mid Torso tracing the real curved spine (chest -> thoracic -> lumbar -> hem)
@@ -1207,7 +1457,7 @@ private fun DrawScope.drawFlexibleAthleticTorso(
     val hemFrontW = if (isFemale) u * 0.60f else hipFront * 0.96f
     val hemBackW = if (isFemale) u * 0.68f else hipBack * 0.96f
 
-    val collarTopBack = skel.chest + upperDir * (u * 0.24f) - upperPerp * (u * 0.34f)
+    val collarTopBack = skel.chest + upperDir * (u * 0.26f) - upperPerp * (u * 0.36f)
     val collarTopFront = skel.chest + upperDir * (u * 0.24f) + upperPerp * (u * 0.24f)
     val pChestF = skel.chest + upperPerp * chestFront
     val pThorF = skel.thoracic + midPerp * thorFront
@@ -1244,9 +1494,9 @@ private fun DrawScope.drawFlexibleAthleticTorso(
         drawPath(
             path = torsoPath,
             brush = Brush.radialGradient(
-                colors = listOf(glowColor.copy(alpha = 0.48f * coreGlow), Color.Transparent),
-                center = skel.lumbar,
-                radius = u * 1.38f
+                colors = listOf(glowColor.copy(alpha = 0.50f * coreGlow), Color.Transparent),
+                center = skel.lumbar + lowerPerp * (u * 0.12f),
+                radius = u * 1.42f
             )
         )
     }
@@ -1254,37 +1504,59 @@ private fun DrawScope.drawFlexibleAthleticTorso(
         drawPath(
             path = torsoPath,
             brush = Brush.radialGradient(
-                colors = listOf(glowColor.copy(alpha = 0.48f * chestGlow), Color.Transparent),
-                center = skel.thoracic + midPerp * (u * 0.25f),
-                radius = u * 1.18f
+                colors = listOf(glowColor.copy(alpha = 0.52f * chestGlow), Color.Transparent),
+                center = skel.thoracic + midPerp * (u * 0.28f),
+                radius = u * 1.22f
             )
         )
     }
 
-    // Anatomical ribcage, lat & oblique muscle contour seams + woven textile tension creases
+    // Anatomical Trapezius, Latissimus Dorsi V-taper, Serratus Anterior & Oblique contours
     val latSeam = Path().apply {
-        moveTo(skel.chest.x - upperPerp.x * u * 0.04f, skel.chest.y - upperPerp.y * u * 0.04f)
+        moveTo(skel.chest.x - upperPerp.x * u * 0.06f, skel.chest.y - upperPerp.y * u * 0.06f)
         quadraticTo(
-            skel.thoracic.x - midPerp.x * u * 0.12f, skel.thoracic.y - midPerp.y * u * 0.12f,
-            skel.lumbar.x - lowerPerp.x * u * 0.06f, skel.lumbar.y - lowerPerp.y * u * 0.06f
+            skel.thoracic.x - midPerp.x * u * 0.15f, skel.thoracic.y - midPerp.y * u * 0.15f,
+            skel.lumbar.x - lowerPerp.x * u * 0.08f, skel.lumbar.y - lowerPerp.y * u * 0.08f
         )
     }
-    drawPath(latSeam, color = topSh.copy(alpha = 0.52f), style = Stroke(width = 1.65f, cap = StrokeCap.Round))
+    drawPath(latSeam, color = topSh.copy(alpha = 0.56f), style = Stroke(width = 1.75f, cap = StrokeCap.Round))
 
     if (!isFemale) {
-        // Subtle lower pectoral & abdominal contour shadow
+        // Sculpted Pectoralis Major lower sweep & clavicular highlight
+        val pecSweep = Path().apply {
+            val ps = skel.thoracic + midPerp * (thorFront * 0.14f) + midDir * (u * 0.10f)
+            val pm = skel.thoracic + midPerp * (thorFront * 0.58f) - midDir * (u * 0.04f)
+            val pe = skel.thoracic + midPerp * (thorFront * 0.92f) + midDir * (u * 0.08f)
+            moveTo(ps.x, ps.y)
+            quadraticTo(pm.x, pm.y, pe.x, pe.y)
+        }
+        drawPath(pecSweep, color = topSh.copy(alpha = 0.48f + physics.pecTension * 0.25f), style = Stroke(width = 1.65f, cap = StrokeCap.Round))
+
+        // Serratus Anterior ribcage digitations along lateral ribcage
+        for (i in 0..2) {
+            val basePt = lerpOffset(skel.thoracic, skel.lumbar, 0.28f + i * 0.20f)
+            drawLine(
+                color = topSh.copy(alpha = 0.34f + physics.coreTension * 0.20f),
+                start = basePt + midPerp * (thorFront * 0.04f),
+                end = basePt + midPerp * (thorFront * 0.34f) - midDir * (u * 0.06f),
+                strokeWidth = 1.2f,
+                cap = StrokeCap.Round
+            )
+        }
+
+        // External Oblique & Rectus Abdominis contour line
         drawLine(
-            color = topSh.copy(alpha = 0.42f),
-            start = skel.thoracic + midPerp * (thorFront * 0.20f),
-            end = skel.thoracic + midPerp * (thorFront * 0.88f),
-            strokeWidth = 1.5f,
+            color = topSh.copy(alpha = 0.36f + physics.coreTension * 0.22f),
+            start = skel.lumbar + lowerPerp * (waistFront * 0.24f),
+            end = skel.lumbar + lowerPerp * (waistFront * 0.84f),
+            strokeWidth = 1.4f,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = topSh.copy(alpha = 0.30f),
-            start = skel.lumbar + lowerPerp * (waistFront * 0.26f),
-            end = skel.lumbar + lowerPerp * (waistFront * 0.80f),
-            strokeWidth = 1.3f,
+            color = topSh.copy(alpha = 0.32f + physics.coreTension * 0.18f),
+            start = lerpOffset(skel.lumbar, skel.pelvis, 0.42f) + lowerPerp * (waistFront * 0.16f),
+            end = lerpOffset(skel.lumbar, skel.pelvis, 0.55f) + lowerPerp * (waistFront * 0.72f),
+            strokeWidth = 1.25f,
             cap = StrokeCap.Round
         )
     }
@@ -1294,7 +1566,7 @@ private fun DrawScope.drawFlexibleAthleticTorso(
         moveTo(pChestF.x, pChestF.y)
         quadraticTo(pThorF.x, pThorF.y, pLumbarF.x, pLumbarF.y)
     }
-    drawPath(rimCurve, color = rim.copy(alpha = 0.62f), style = Stroke(width = 2.0f, cap = StrokeCap.Round))
+    drawPath(rimCurve, color = rim.copy(alpha = 0.65f), style = Stroke(width = 2.0f, cap = StrokeCap.Round))
     drawPath(torsoPath, color = ink, style = Stroke(width = 1.85f, join = StrokeJoin.Round))
 }
 
@@ -1493,20 +1765,37 @@ private fun DrawScope.drawDetailedSculptedHand(
             drawPath(cupPath, color = ink, style = Stroke(width = 1.5f, join = StrokeJoin.Round))
         }
         else -> {
+            // Sculpted palm + thumb + articulated fingers (replaces plain tapered blob)
+            val palmEnd = lerpOffset(wrist, handTip, 0.56f)
             drawSculptedMuscleSegment(
                 start = wrist,
-                end = handTip,
-                rStart = u * 0.13f,
-                rEnd = u * 0.08f,
+                end = palmEnd,
+                rStart = u * 0.125f,
+                rEnd = u * 0.115f,
                 anteriorBulge = u * 0.03f,
                 posteriorBulge = u * 0.02f,
-                bulgePosition = 0.36f,
+                bulgePosition = 0.45f,
                 baseColor = base,
                 shadowColor = shadow,
                 highlightColor = hi,
                 inkColor = ink,
                 wetSheenAlpha = wetAlpha
             )
+            // Articulated thumb opposing palm
+            val thumbBase = lerpOffset(wrist, palmEnd, 0.42f) + perp * (u * 0.08f)
+            val thumbTip = palmEnd + perp * (u * 0.17f) + dir * (u * 0.06f)
+            drawLine(base, thumbBase, thumbTip, strokeWidth = (u * 0.095f).coerceIn(2.2f, 4.4f), cap = StrokeCap.Round)
+            drawLine(ink.copy(alpha = 0.72f), thumbBase, thumbTip, strokeWidth = 1.0f, cap = StrokeCap.Round)
+
+            // Articulated fingers extending cleanly to fingertip
+            val fingerSpread = if (style == HandStyle.FLAT_PRESS) 0.06f else 0.045f
+            for (f in -1..1) {
+                val fStart = palmEnd + perp * (u * f * fingerSpread)
+                val fLenScale = if (f == 0) 1.05f else 0.90f
+                val fEnd = palmEnd + dir * (u * 0.24f * fLenScale) + perp * (u * f * (fingerSpread * 1.15f))
+                drawLine(base, fStart, fEnd, strokeWidth = (u * 0.078f).coerceIn(1.9f, 3.6f), cap = StrokeCap.Round)
+                drawLine(shadow.copy(alpha = 0.55f), fStart, fEnd, strokeWidth = 0.9f, cap = StrokeCap.Round)
+            }
             if (style == HandStyle.TASHAHHUD_INDEX) {
                 val indexTip = handTip + Offset(u * 0.32f, -u * 0.14f)
                 drawLine(base, handTip, indexTip, strokeWidth = 3.8f, cap = StrokeCap.Round)
@@ -1606,6 +1895,40 @@ private fun DrawScope.drawUnifiedLifelikeHead(
             topLeft = Offset(faceCenter.x - fw, faceCenter.y - fh),
             size = Size(fw * 2f, fh * 2f)
         )
+        // Subtle realistic facial anatomy (dignified calm brow, eye & eyelid crease, nose shadow, lips)
+        val browY = faceCenter.y - fh * 0.14f
+        drawLine(
+            color = Color(0xFF1D1A18).copy(alpha = 0.72f),
+            start = Offset(faceCenter.x - fw * 0.48f, browY),
+            end = Offset(faceCenter.x - fw * 0.14f, browY - fh * 0.04f),
+            strokeWidth = 1.55f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color(0xFF1D1A18).copy(alpha = 0.72f),
+            start = Offset(faceCenter.x + fw * 0.14f, browY - fh * 0.04f),
+            end = Offset(faceCenter.x + fw * 0.48f, browY),
+            strokeWidth = 1.55f,
+            cap = StrokeCap.Round
+        )
+        val eyeY = faceCenter.y - fh * 0.01f
+        drawCircle(color = Color(0xFF1A1E28), radius = (u * 0.048f).coerceIn(1.3f, 2.5f), center = Offset(faceCenter.x - fw * 0.30f, eyeY))
+        drawCircle(color = Color(0xFF1A1E28), radius = (u * 0.048f).coerceIn(1.3f, 2.5f), center = Offset(faceCenter.x + fw * 0.30f, eyeY))
+        // Subtle nose shadow & serene mouth contour
+        drawLine(
+            color = skinSh.copy(alpha = 0.62f),
+            start = Offset(faceCenter.x, faceCenter.y + fh * 0.04f),
+            end = Offset(faceCenter.x + fw * 0.05f, faceCenter.y + fh * 0.25f),
+            strokeWidth = 1.25f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = skinSh.copy(alpha = 0.78f),
+            start = Offset(faceCenter.x - fw * 0.22f, faceCenter.y + fh * 0.46f),
+            end = Offset(faceCenter.x + fw * 0.22f, faceCenter.y + fh * 0.46f),
+            strokeWidth = 1.45f,
+            cap = StrokeCap.Round
+        )
         drawOval(
             color = ink,
             topLeft = Offset(faceCenter.x - fw, faceCenter.y - fh),
@@ -1619,7 +1942,7 @@ private fun DrawScope.drawUnifiedLifelikeHead(
             val crownB = faceCenter - faceFwd * (fw * 0.88f) + headDir * (fh * 1.06f)
             val crownF = faceCenter + faceFwd * (fw * 0.84f) + headDir * (fh * 1.06f)
             val brow = faceCenter + faceFwd * (fw * 0.96f) + headDir * (fh * 0.24f)
-            val noseTip = faceCenter + faceFwd * (fw * 1.07f) - headDir * (fh * 0.14f)
+            val noseTip = faceCenter + faceFwd * (fw * 1.08f) - headDir * (fh * 0.12f)
             val chin = faceCenter + faceFwd * (fw * 0.56f) - headDir * (fh * 0.94f)
             val jawAngle = faceCenter - faceFwd * (fw * 0.42f) - headDir * (fh * 0.66f)
             moveTo(backOcciput.x, backOcciput.y)
@@ -1637,9 +1960,32 @@ private fun DrawScope.drawUnifiedLifelikeHead(
                 radius = fw * 1.55f
             )
         )
-        // Subtle cheekbone & jawline shadow depth
+        // Lifelike 3/4 brow ridge, serene eye, cheekbone & lip contour
+        val browStart = faceCenter + faceFwd * (fw * 0.46f) + headDir * (fh * 0.24f)
+        val browEnd = faceCenter + faceFwd * (fw * 0.86f) + headDir * (fh * 0.19f)
+        drawLine(color = Color(0xFF1D1A18).copy(alpha = 0.78f), start = browStart, end = browEnd, strokeWidth = 1.65f, cap = StrokeCap.Round)
+
+        val eyePos = faceCenter + faceFwd * (fw * 0.64f) + headDir * (fh * 0.06f)
         drawLine(
-            color = skinSh.copy(alpha = 0.52f),
+            color = Color(0xFF181C24),
+            start = eyePos - faceFwd * (fw * 0.14f),
+            end = eyePos + faceFwd * (fw * 0.12f),
+            strokeWidth = 1.75f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = Color(0xFF181C24), radius = (u * 0.045f).coerceIn(1.2f, 2.3f), center = eyePos + faceFwd * (fw * 0.03f) - headDir * (fh * 0.02f))
+
+        // Natural lip contour & cheekbone/jawline shadow depth
+        val lipPos = faceCenter + faceFwd * (fw * 0.74f) - headDir * (fh * 0.50f)
+        drawLine(
+            color = skinSh.copy(alpha = 0.82f),
+            start = lipPos - faceFwd * (fw * 0.16f),
+            end = lipPos + faceFwd * (fw * 0.10f),
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = skinSh.copy(alpha = 0.54f),
             start = faceCenter + faceFwd * (fw * 0.42f) - headDir * (fh * 0.72f),
             end = faceCenter - faceFwd * (fw * 0.34f) - headDir * (fh * 0.54f),
             strokeWidth = 1.6f,
@@ -1650,11 +1996,12 @@ private fun DrawScope.drawUnifiedLifelikeHead(
         }
         drawPath(headPath, color = ink, style = Stroke(width = 1.85f, join = StrokeJoin.Round))
 
-        // Sculpted ear contour for Male
+        // Sculpted ear contour with inner helix shadow for Male
         if (!isFemale) {
             val earPos = faceCenter - faceFwd * (fw * 0.28f) - headDir * (fh * 0.08f)
-            drawCircle(color = skinBase, radius = u * 0.10f, center = earPos)
-            drawCircle(color = skinSh, radius = u * 0.10f, center = earPos, style = Stroke(width = 1.2f))
+            drawCircle(color = skinBase, radius = u * 0.11f, center = earPos)
+            drawCircle(color = skinSh.copy(alpha = 0.65f), radius = u * 0.055f, center = earPos)
+            drawCircle(color = skinSh, radius = u * 0.11f, center = earPos, style = Stroke(width = 1.2f))
         }
     }
 

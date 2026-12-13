@@ -38,9 +38,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sunan Abi Dawud 5095 • Tirmidhi 3426",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:5095",
-            hisnChapterId = 16,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DhikrItem(
             id = "adhkar_daily_entering_home",
@@ -58,9 +58,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sunan Abi Dawud 5096",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/abudawud:5096",
-            hisnChapterId = 17,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DhikrItem(
             id = "adhkar_daily_masjid_enter",
@@ -158,7 +158,7 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih al-Bukhari 6346 • Muslim 2730",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:6346",
-            hisnChapterId = 34,
+            hisnChapterId = 35,
             humanVoiceLabelEn = "Hisn al-Muslim Reciter",
             humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
         )
@@ -205,9 +205,9 @@ object AdditionalIslamicContent {
             sourceRef = "Jami' at-Tirmidhi 3563",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/tirmidhi:3563",
-            hisnChapterId = 43,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_forgiving_rabbana",
@@ -271,7 +271,7 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih Ibn Hibban 974 • Hisn al-Muslim",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/hisn:139",
-            hisnChapterId = 49,
+            hisnChapterId = 43,
             humanVoiceLabelEn = "Hisn al-Muslim Reciter",
             humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
         ),
@@ -293,9 +293,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih al-Bukhari 5743 • Muslim 2191",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:5743",
-            hisnChapterId = 56,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_istikharah_summary",
@@ -337,9 +337,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih al-Bukhari 1032",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:1032",
-            hisnChapterId = 65,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_mirror_character",
@@ -359,9 +359,9 @@ object AdditionalIslamicContent {
             sourceRef = "Musnad Ahmad 3823 (Sahih chain)",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/ahmad:3823",
-            hisnChapterId = 1,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_taqwa_ghina",
@@ -381,9 +381,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih Muslim 2721a",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/muslim:2721a",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_breaking_fast",
@@ -403,9 +403,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sunan Abi Dawud 2357",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/abudawud:2357",
-            hisnChapterId = 71,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_laylatul_qadr",
@@ -425,9 +425,9 @@ object AdditionalIslamicContent {
             sourceRef = "Jami' at-Tirmidhi 3513 • Ibn Majah 3850",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:3513",
-            hisnChapterId = 27,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         ),
         DuaItem(
             id = "dua_rabbi_zidni_ilma",
@@ -513,9 +513,9 @@ object AdditionalIslamicContent {
             sourceRef = "Sahih al-Bukhari 1154",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:1154",
-            hisnChapterId = 20,
-            humanVoiceLabelEn = "Hisn al-Muslim Reciter",
-            humanVoiceLabelBn = "হিসনুল মুসলিম মানব কণ্ঠ"
+            hisnChapterId = null,
+            humanVoiceLabelEn = "Accurate Arabic Voice",
+            humanVoiceLabelBn = "সঠিক আরবি উচ্চারণ"
         )
     )
 
@@ -529,8 +529,8 @@ object AdditionalIslamicContent {
             arabicText = "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى",
             transliterationEn = "Innamal-a'mālu bin-niyyāt, wa innamā likullim-ri'im-mā nawā.",
             transliterationBn = "ইন্নামাল আ'মালু বিন-নিয়্যাত, ওয়া ইন্নামা লিকুল্লিমরি'ইম-মা নাওয়া।",
-            bodyEn = "Sincere intention (Niyyah) transforms ordinary daily routines—drinking water, exercising, working honestly, sleeping on time—into acts of worship when done to keep Allah's trust strong.",
-            bodyBn = "বিশুদ্ধ নিয়তের মাধ্যমে দৈনন্দিন সাধারণ কাজ—যেমন পানি পান, ব্যায়াম, সৎ উপার্জন ও সময়মতো ঘুম—আল্লাহর কাছে ইবাদতে পরিণত হয়।",
+            bodyEn = "Imam al-Bukhari chose this narration from Umar ibn al-Khattab (RA) as Hadith #1 of Sahih al-Bukhari because scholars describe it as one-third of all Islamic knowledge. Sincere intention (Niyyah) elevates ordinary daily habits—drinking water, exercising, earning halal provision for family, and sleeping on time so you wake fresh for Fajr—into rewarded acts of worship, while guarding good deeds from showing off (Riya).",
+            bodyBn = "ইমাম বুখারী (রহ.) হযরত উমর ইবনুল খাত্তাব (রা.) থেকে বর্ণিত এই হাদিসটিকে সহীহ বুখারীর প্রথম হাদিস হিসেবে স্থান দিয়েছেন, কারণ আলেমগণ একে দ্বীনের এক-তৃতীয়াংশ মূলনীতি বলেছেন। বিশুদ্ধ নিয়তের মাধ্যমে দৈনন্দিন সাধারণ কাজ—যেমন পানি পান, ব্যায়াম, পরিবারের জন্য হালাল উপার্জন এবং ফজরের জন্য সময়মতো ঘুম—সবই সওয়াবের ইবাদতে পরিণত হয়।",
             sourceRef = "Sahih al-Bukhari 1 & Sahih Muslim 1907",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:1"
@@ -544,8 +544,8 @@ object AdditionalIslamicContent {
             arabicText = "لَئِن شَكَرْتُمْ لَأَزِيدَنَّكُمْ",
             transliterationEn = "La'in shakartum la-azīdannakum.",
             transliterationBn = "লা'ইন শাকারতুম লা-আযীদান্নাকুম।",
-            bodyEn = "In Surah Ibrahim (14:7), Allah promises that genuine gratitude—with heart, tongue, and responsible use of blessings—actively multiplies peace, resilience, and provision.",
-            bodyBn = "সূরা ইবরাহীম (১৪:৭)-এ আল্লাহ প্রতিশ্রুতি দিয়েছেন—অন্তর, মুখ ও আমলের মাধ্যমে প্রকৃত শুকরিয়া আদায় করলে তিনি নিয়ামত অবশ্যই বাড়িয়ে দেবেন।",
+            bodyEn = "In Surah Ibrahim (14:7), Allah makes an emphatic oath-backed promise: 'If you are grateful, I will surely increase you [in favor].' Classical scholars explain that Shukr (gratitude) has three pillars: (1) recognizing in the heart that every blessing comes from Allah, (2) praising Him verbally with Alhamdulillah, and (3) using your health, time, and wealth in ways pleasing to Him—turning gratitude into an active source of Barakah and inner peace.",
+            bodyBn = "সূরা ইবরাহীমে (১৪:৭) আল্লাহ দৃঢ় প্রতিশ্রুতি দিয়েছেন: 'যদি তোমরা কৃতজ্ঞ হও, তবে আমি অবশ্যই তোমাদের নিয়ামত বাড়িয়ে দেব।' আলেমদের মতে শুকরিয়ার তিনটি স্তম্ভ হলো: (১) অন্তরে স্বীকার করা যে সব নিয়ামত একমাত্র আল্লাহর দান, (২) মুখে আলহামদুলিল্লাহ বলে প্রশংসা করা এবং (৩) সুস্থতা, সময় ও সম্পদ আল্লাহর সন্তুষ্টির পথে ব্যবহার করা।",
             sourceRef = "Quran — Surah Ibrahim 14:7",
             grading = "Quran",
             sourceUrl = "https://quran.com/14/7"
@@ -559,8 +559,8 @@ object AdditionalIslamicContent {
             arabicText = "تَبَسُّمُكَ فِي وَجْهِ أَخِيكَ لَكَ صَدَقَةٌ",
             transliterationEn = "Tabassumuka fī wajhi akhīka laka ṣadaqah.",
             transliterationBn = "তাবাসসুমুকা ফী ওয়াজহি আখীকা লাকা সাদাক্বাহ।",
-            bodyEn = "Charity in Islam is not limited to wealth; warmth, kindness toward family, fair advice, and removing obstacles from a pathway all carry real reward.",
-            bodyBn = "ইসলামে দান কেবল অর্থে সীমাবদ্ধ নয়; মানুষের সাথে হাসিমুখে কথা বলা, পরিবারে সহযোগিতা ও কষ্টদায়ক কিছু সরানোও সওয়াবের সদকা।",
+            bodyEn = "Narrated by Abu Dharr (RA) in Jami' at-Tirmidhi (1956, Sahih), the Prophet (ﷺ) broadened charity far beyond money: smiling warmly at your brother, encouraging good, guiding someone lost in an unfamiliar place, helping someone with weak sight, removing a stone, thorn, or obstacle from the road, and pouring water from your bucket into another's are all recorded as Sadaqah. Every day offers dozens of effortless chances to give.",
+            bodyBn = "আবু যর (রা.) থেকে জামি তিরমিযী (১৯৫৬, সহীহ)-এ বর্ণিত—নবী (ﷺ) সদকার পরিধিকে কেবল অর্থদানের বাইরে বহুদূর বিস্তৃত করেছেন: ভাইয়ের সাথে হাসিমুখে সাক্ষাৎ করা, সৎকাজের উপদেশ দেওয়া, পথহারা মানুষকে সঠিক রাস্তা দেখানো, রাস্তা থেকে পাথর বা কষ্টদায়ক বস্তু সরিয়ে দেওয়া এবং অন্যের পাত্রে পানি ঢেলে দেওয়া—সবই সওয়াবের সদকা হিসেবে লিপিবদ্ধ হয়।",
             sourceRef = "Jami' at-Tirmidhi 1956",
             grading = "Hasan Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:1956"
@@ -574,8 +574,8 @@ object AdditionalIslamicContent {
             arabicText = "اعْقِلْهَا وَتَوَكَّلْ",
             transliterationEn = "I'qilhā wa tawakkal.",
             transliterationBn = "ই'ক্বিলহা ওয়া তাওয়াক্কাল।",
-            bodyEn = "True Tawakkul never means laziness. Take disciplined action—plan your meals, learn your craft, protect your health—and leave outcomes calmly to Allah's wisdom.",
-            bodyBn = "সঠিক তাওয়াক্কুল মানে অলস বসে থাকা নয়; নিজের সাধ্যমতো প্রস্তুতি ও শৃঙ্খলাবদ্ধ চেষ্টা করে ফলাফলের দায়িত্ব আল্লাহর ওপর ছেড়ে দেওয়াই প্রকৃত ভরসা।",
+            bodyEn = "Narrated by Anas ibn Malik (RA) in Jami' at-Tirmidhi (2517, Hasan): a man asked the Prophet (ﷺ), 'O Messenger of Allah, should I tie my camel and trust in Allah, or leave her untied and trust in Allah?' He replied: 'Tie her first, and then trust in Allah.' Authentic Tawakkul unites disciplined worldly preparation—studying, planning meals, caring for health, locking doors—with complete emotional calm in Allah's decree over the final outcome.",
+            bodyBn = "আনাস ইবনে মালিক (রা.) থেকে জামি তিরমিযী (২৫১৭, হাসান)-এ বর্ণিত: এক ব্যক্তি জিজ্ঞাসা করলেন, 'হে আল্লাহর রাসূল, আমি কি আমার উটটি বেঁধে রেখে আল্লাহর ওপর ভরসা করব, নাকি খোলা রেখেই ভরসা করব?' নবী (ﷺ) বললেন: 'আগে উটটি বাঁধো, তারপর আল্লাহর ওপর ভরসা করো।' প্রকৃত তাওয়াক্কুল মানে অলসতা নয়—বরং সর্বোচ্চ শৃঙ্খলাবদ্ধ চেষ্টা ও প্রস্তুতি নিয়ে ফলাফলের দায়িত্ব শান্ত মনে আল্লাহর ওপর সোপর্দ করা।",
             sourceRef = "Jami' at-Tirmidhi 2517",
             grading = "Hasan",
             sourceUrl = "https://sunnah.com/tirmidhi:2517"

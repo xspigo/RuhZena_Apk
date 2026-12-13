@@ -1,8 +1,16 @@
 package com.example.ruhzena.ui.screens
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
@@ -77,6 +85,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ui.theme.ArabicFontFamily
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -88,6 +98,7 @@ import com.example.ruhzena.core.i18n.LocalStrings
 import com.example.ruhzena.core.ui.EmeraldActionButton
 import com.example.ruhzena.core.ui.GlassCard
 import com.example.ruhzena.core.ui.GlassFilterChip
+import com.example.ruhzena.core.ui.SafeFullScreenDialog
 import com.example.ruhzena.core.ui.SegmentedGlassTabRow
 import com.example.ruhzena.core.ui.SegmentedTabItem
 import com.example.ruhzena.core.ui.StatusPillBadge
@@ -143,29 +154,39 @@ fun DisciplineJournalScreen(
             )
         }
 
-        if (selectedTab == DisciplineSubTab.HABITS) {
-            HabitsTab(
-                habits = habits,
-                checksToday = checksToday,
-                openUrgeDialogTrigger = openUrgeDialogTrigger,
-                onAddHabit = onAddHabit,
-                onToggleHabit = onToggleHabit,
-                onSaveRecovery = onSaveHabitRecovery,
-                onDeleteHabit = onDeleteHabit,
-                onAddJournal = onAddJournal,
-                onAskRuhZebaAi = onAskRuhZebaAi,
-                speakingItemId = speakingItemId,
-                onSpeakArabic = onSpeakArabic
-            )
-        } else {
-            JournalTab(
-                entries = journalEntries,
-                onAddJournal = onAddJournal,
-                onDeleteJournal = onDeleteJournal,
-                onExportJson = onExportJournalJson,
-                formatTime = formatTime,
-                onAskRuhZebaAi = onAskRuhZebaAi
-            )
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(75, easing = FastOutSlowInEasing))
+            },
+            modifier = Modifier.weight(1f),
+            label = "disciplineTabTransition"
+        ) { activeTab ->
+            if (activeTab == DisciplineSubTab.HABITS) {
+                HabitsTab(
+                    habits = habits,
+                    checksToday = checksToday,
+                    openUrgeDialogTrigger = openUrgeDialogTrigger,
+                    onAddHabit = onAddHabit,
+                    onToggleHabit = onToggleHabit,
+                    onSaveRecovery = onSaveHabitRecovery,
+                    onDeleteHabit = onDeleteHabit,
+                    onAddJournal = onAddJournal,
+                    onAskRuhZebaAi = onAskRuhZebaAi,
+                    speakingItemId = speakingItemId,
+                    onSpeakArabic = onSpeakArabic
+                )
+            } else {
+                JournalTab(
+                    entries = journalEntries,
+                    onAddJournal = onAddJournal,
+                    onDeleteJournal = onDeleteJournal,
+                    onExportJson = onExportJournalJson,
+                    formatTime = formatTime,
+                    onAskRuhZebaAi = onAskRuhZebaAi
+                )
+            }
         }
     }
 }
@@ -206,7 +227,7 @@ private fun HabitsTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("habits_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -233,11 +254,12 @@ private fun HabitsTab(
                     onClick = { showUrgeDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tutorialTarget(TutorialTargetKeys.HABITS_URGE_RESET_BTN)
                         .testTag("habits_urge_recovery_button")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 GlassFilterChip(
-                    label = if (isBnHabit) "রূহযেবা AI-এর সাথে কথা বলুন" else "Talk It Out with RuhZeba AI",
+                    label = if (isBnHabit) "রূহযেনা AI-এর সাথে কথা বলুন" else "Talk It Out with RuhZena AI",
                     selected = false,
                     icon = Icons.Default.AutoAwesome,
                     onClick = {
@@ -254,7 +276,11 @@ private fun HabitsTab(
         }
 
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.HABITS_ADD_CARD)
+            ) {
                 Text(strings.addHabit, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
@@ -504,11 +530,8 @@ private fun UrgeBreathingRecoveryDialog(
     val duaSpeechId = "urge_reset_dua"
     val isSpeakingDua = speakingItemId == duaSpeechId
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
+    SafeFullScreenDialog(onDismissRequest = onDismiss) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -520,15 +543,11 @@ private fun UrgeBreathingRecoveryDialog(
                         )
                     )
                 )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
                 .testTag("urge_breathing_dialog")
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -545,14 +564,26 @@ private fun UrgeBreathingRecoveryDialog(
                 }
             }
 
-            if (phaseStep == 0) {
+            AnimatedContent(
+                targetState = phaseStep,
+                transitionSpec = {
+                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(260))) togetherWith
+                        fadeOut(tween(180))
+                },
+                modifier = Modifier.weight(1f),
+                label = "urgePhaseTransition"
+            ) { activePhaseStep ->
+            if (activePhaseStep == 0) {
                 // PHASE 1: Realistic 60fps Modern Biometric Breathing Sanctuary
+                Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .align(Alignment.Center),
+                        .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
                 ) {
                     // Minimal cycle progress dots
                     Row(
@@ -715,25 +746,24 @@ private fun UrgeBreathingRecoveryDialog(
                     )
                 }
 
-                Box(
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassFilterChip(
+                    label = if (isBn) "পরবর্তী" else "Next",
+                    selected = true,
+                    onClick = { phaseStep = 1 },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                ) {
-                    GlassFilterChip(
-                        label = if (isBn) "পরবর্তী" else "Next",
-                        selected = true,
-                        onClick = { phaseStep = 1 },
-                        modifier = Modifier.fillMaxWidth().testTag("breathing_continue_phase2_btn")
-                    )
+                        .padding(bottom = 8.dp)
+                        .testTag("breathing_continue_phase2_btn")
+                )
                 }
             } else {
                 // PHASE 2: Calm Post-Breathing Dua + Listen + Optional Log
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.Center)
-                        .verticalScroll(rememberScrollState()),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
@@ -824,7 +854,9 @@ private fun UrgeBreathingRecoveryDialog(
                             modifier = Modifier.weight(1f).testTag("log_urge_recovery_button")
                         )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
+            }
             }
         }
     }
@@ -853,7 +885,7 @@ private fun JournalTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("journal_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -882,13 +914,18 @@ private fun JournalTab(
                                 context.startActivity(Intent.createChooser(sendIntent, strings.exportJournal))
                             }
                         }
-                    }
+                    },
+                    modifier = Modifier.tutorialTarget(TutorialTargetKeys.JOURNAL_EXPORT_BTN)
                 )
             }
         }
 
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.JOURNAL_EDITOR_CARD)
+            ) {
                 Text(strings.addJournalEntry, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -974,7 +1011,7 @@ private fun JournalTab(
                 Spacer(modifier = Modifier.height(8.dp))
                 val isBnJournal = LocalAppLanguage.current == AppLanguage.BANGLA
                 GlassFilterChip(
-                    label = if (isBnJournal) "রূহযেবা AI-এর সাথে কথা বলুন" else "Talk It Out",
+                    label = if (isBnJournal) "রূহযেনা AI-এর সাথে কথা বলুন" else "Talk It Out",
                     selected = false,
                     icon = Icons.Default.AutoAwesome,
                     onClick = {

@@ -69,7 +69,7 @@ val DarkGlassPalette = RuhZenaGlassPalette(
     accentPrimary = EmeraldAccent,
     accentSoft = EmeraldSoft,
     accentContainer = EmeraldContainer,
-    onAccent = ObsidianVoid, // High-contrast dark ink on bright brushed sterling silver buttons
+    onAccent = ObsidianVoid,
     gold = ChampagneGold,
     sky = StatusSky,
     amber = StatusAmber,
@@ -85,8 +85,8 @@ val LightGlassPalette = RuhZenaGlassPalette(
     cardBg = LightGlassCardBg,
     cardElevatedBg = LightGlassCardElevatedBg,
     pillBg = LightGlassPillBg,
-    blockBg = Color(0x141A1E24),
-    navBarBg = Color(0xF5F2F4F7),
+    blockBg = Color(0xFFECEFF4),
+    navBarBg = Color(0xF8F5F7FA),
     textPrimary = LightInkPrimary,
     textSecondary = LightInkSecondary,
     textMuted = LightInkMuted,
@@ -95,7 +95,7 @@ val LightGlassPalette = RuhZenaGlassPalette(
     highlightTop = LightHighlightTop,
     accentPrimary = EmeraldDeep,
     accentSoft = EmeraldDeepInk,
-    accentContainer = LightEmeraldContainer,
+    accentContainer = Color(0xFFE1E8F0),
     onAccent = Color.White,
     gold = ChampagneGoldDeep,
     sky = StatusSkyDeep,
@@ -112,14 +112,12 @@ private val RuhZenaDarkColorScheme = darkColorScheme(
     onPrimary = ObsidianVoid,
     primaryContainer = EmeraldContainer,
     onPrimaryContainer = EmeraldSoft,
-    secondary = SilverPrimary,
+    secondary = ChampagneGold,
     onSecondary = ObsidianVoid,
-    secondaryContainer = ObsidianElevated,
-    onSecondaryContainer = SilverPrimary,
-    tertiary = ChampagneGold,
+    secondaryContainer = ChampagneGoldMuted,
+    onSecondaryContainer = ChampagneGold,
+    tertiary = StatusSky,
     onTertiary = ObsidianVoid,
-    tertiaryContainer = ChampagneGoldMuted,
-    onTertiaryContainer = ChampagneGold,
     background = ObsidianVoid,
     onBackground = SilverPrimary,
     surface = ObsidianCharcoal,
@@ -137,14 +135,12 @@ private val RuhZenaLightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = LightEmeraldContainer,
     onPrimaryContainer = EmeraldDeepInk,
-    secondary = LightInkPrimary,
+    secondary = ChampagneGoldDeep,
     onSecondary = Color.White,
-    secondaryContainer = LightSurface,
-    onSecondaryContainer = LightInkPrimary,
-    tertiary = ChampagneGoldDeep,
+    secondaryContainer = ChampagneGoldMuted,
+    onSecondaryContainer = ChampagneGoldDeep,
+    tertiary = StatusSkyDeep,
     onTertiary = Color.White,
-    tertiaryContainer = ChampagneGoldMuted,
-    onTertiaryContainer = ChampagneGoldDeep,
     background = LightVoid,
     onBackground = LightInkPrimary,
     surface = LightElevated,
@@ -175,6 +171,9 @@ fun RuhZenaTheme(
 ) {
     val palette = if (themeMode == RuhZenaThemeMode.LIGHT_GLASS) LightGlassPalette else DarkGlassPalette
     val colorScheme = if (themeMode == RuhZenaThemeMode.LIGHT_GLASS) RuhZenaLightColorScheme else RuhZenaDarkColorScheme
+    val typography = androidx.compose.runtime.remember(isBangla, fontScale) {
+        buildRuhZenaTypography(isBangla = isBangla, fontScale = fontScale)
+    }
 
     CompositionLocalProvider(
         LocalRuhZenaPalette provides palette,
@@ -182,7 +181,7 @@ fun RuhZenaTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = buildRuhZenaTypography(isBangla = isBangla, fontScale = fontScale),
+            typography = typography,
             shapes = RuhZenaShapes,
             content = content
         )

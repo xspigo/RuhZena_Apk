@@ -416,7 +416,7 @@ object SystemicAdhkarCatalog {
             sourceRef = "Sunan Abi Dawud 1522 • An-Nasa'i 1303",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:1522",
-            hisnChapterId = 25
+            hisnChapterId = null
         ),
 
         // ==================== BEDTIME (Complete Sunnah Sequence) ====================
@@ -568,7 +568,7 @@ object SystemicAdhkarCatalog {
             sourceRef = "Jami' at-Tirmidhi 3433 • Abu Dawud 4859",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/tirmidhi:3433",
-            hisnChapterId = 77
+            hisnChapterId = null
         ),
         DhikrItem(
             id = "adhkar_daily_wudu_after",
@@ -642,7 +642,7 @@ object SystemicAdhkarCatalog {
             sourceRef = "Sahih al-Bukhari 3371",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/bukhari:3371",
-            hisnChapterId = 46
+            hisnChapterId = null
         ),
         DhikrItem(
             id = "adhkar_protection_six_directions",
@@ -660,7 +660,7 @@ object SystemicAdhkarCatalog {
             sourceRef = "Sunan Abi Dawud 5074 • Ibn Majah 3871",
             grading = "Sahih",
             sourceUrl = "https://sunnah.com/abudawud:5074",
-            hisnChapterId = 27
+            hisnChapterId = null
         ),
         DhikrItem(
             id = "adhkar_protection_evil_self",

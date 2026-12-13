@@ -54,11 +54,12 @@ class RuhZenaSoundEngine(context: Context) {
         }
     }
 
-    fun playClick(pitch: Float = 1.0f, volume: Float = 0.52f) {
+    fun playClick(pitch: Float = 1.0f, volume: Float = 0.14f) {
         if (!soundsEnabled) return
         val id = clickSoundId
         if (id != 0 && isLoaded(id)) {
-            runCatching { soundPool.play(id, volume, volume, 1, 0, pitch.coerceIn(0.75f, 1.35f)) }
+            val softVolume = (volume * 0.30f).coerceIn(0.05f, 0.18f)
+            runCatching { soundPool.play(id, softVolume, softVolume, 1, 0, pitch.coerceIn(0.75f, 1.35f)) }
         }
     }
 
@@ -67,7 +68,7 @@ class RuhZenaSoundEngine(context: Context) {
         val id = clickSoundId
         if (id != 0 && isLoaded(id)) {
             val rate = if (opening) 1.08f else 0.90f
-            runCatching { soundPool.play(id, 0.56f, 0.56f, 1, 0, rate) }
+            runCatching { soundPool.play(id, 0.15f, 0.15f, 1, 0, rate) }
         }
     }
 
@@ -77,7 +78,7 @@ class RuhZenaSoundEngine(context: Context) {
         if (id != 0 && isLoaded(id)) {
             // Subtle organic wood-bead pitch variation so repeated taps feel alive and authentic
             val variation = 0.96f + ((stepIndex % 5) * 0.02f)
-            runCatching { soundPool.play(id, 0.85f, 0.85f, 2, 0, variation) }
+            runCatching { soundPool.play(id, 0.55f, 0.55f, 2, 0, variation) }
         }
     }
 

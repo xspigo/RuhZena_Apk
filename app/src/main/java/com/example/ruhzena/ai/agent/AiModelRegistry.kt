@@ -29,11 +29,11 @@ object AiModelCatalog {
             displayName = "Groq GPT-OSS 120B",
             priorityTier = 1,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 3_400,
+            safePromptBudgetTokens = 10_000,
             supportsVision = false,
             supportsTools = true,
             isHighReasoning = true,
-            maxOutputTokens = 1_500
+            maxOutputTokens = 16_384
         ),
         AiModelSpec(
             provider = AiProviderId.GROQ,
@@ -41,11 +41,11 @@ object AiModelCatalog {
             displayName = "Groq Llama 3.3 70B",
             priorityTier = 1,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 3_400,
+            safePromptBudgetTokens = 10_000,
             supportsVision = false,
             supportsTools = true,
             isHighReasoning = true,
-            maxOutputTokens = 1_500
+            maxOutputTokens = 16_384
         ),
         AiModelSpec(
             provider = AiProviderId.GROQ,
@@ -53,10 +53,10 @@ object AiModelCatalog {
             displayName = "Groq GPT-OSS 20B",
             priorityTier = 1,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 3_200,
+            safePromptBudgetTokens = 8_000,
             supportsVision = false,
             isUltraFast = true,
-            maxOutputTokens = 1_300
+            maxOutputTokens = 8_192
         ),
         AiModelSpec(
             provider = AiProviderId.GROQ,
@@ -64,10 +64,10 @@ object AiModelCatalog {
             displayName = "Groq Llama 3.1 8B Instant",
             priorityTier = 1,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 2_800,
+            safePromptBudgetTokens = 7_000,
             supportsVision = false,
             isUltraFast = true,
-            maxOutputTokens = 1_100
+            maxOutputTokens = 8_192
         ),
         AiModelSpec(
             provider = AiProviderId.GROQ,
@@ -75,9 +75,9 @@ object AiModelCatalog {
             displayName = "Groq Qwen Vision",
             priorityTier = 1,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 3_000,
+            safePromptBudgetTokens = 8_000,
             supportsVision = true,
-            maxOutputTokens = 1_200
+            maxOutputTokens = 8_192
         ),
 
         // =========================================================================
@@ -89,11 +89,11 @@ object AiModelCatalog {
             displayName = "OpenRouter Free Auto-Router",
             priorityTier = 2,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 6_000,
+            safePromptBudgetTokens = 12_000,
             supportsVision = true,
             supportsTools = true,
             isHighReasoning = true,
-            maxOutputTokens = 1_500
+            maxOutputTokens = 16_384
         ),
         AiModelSpec(
             provider = AiProviderId.OPENROUTER,
@@ -101,10 +101,10 @@ object AiModelCatalog {
             displayName = "OpenRouter Gemma 4 31B Free",
             priorityTier = 2,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 6_000,
+            safePromptBudgetTokens = 12_000,
             supportsVision = true,
             isHighReasoning = true,
-            maxOutputTokens = 1_500
+            maxOutputTokens = 16_384
         ),
         AiModelSpec(
             provider = AiProviderId.OPENROUTER,
@@ -112,10 +112,10 @@ object AiModelCatalog {
             displayName = "OpenRouter Nemotron Ultra Free",
             priorityTier = 2,
             contextWindowTokens = 256_000,
-            safePromptBudgetTokens = 8_000,
+            safePromptBudgetTokens = 16_000,
             supportsVision = false,
             isHighReasoning = true,
-            maxOutputTokens = 1_600
+            maxOutputTokens = 16_384
         ),
         AiModelSpec(
             provider = AiProviderId.OPENROUTER,
@@ -123,9 +123,9 @@ object AiModelCatalog {
             displayName = "OpenRouter Nemotron Vision Free",
             priorityTier = 2,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 5_000,
+            safePromptBudgetTokens = 10_000,
             supportsVision = true,
-            maxOutputTokens = 1_200
+            maxOutputTokens = 8_192
         ),
         AiModelSpec(
             provider = AiProviderId.OPENROUTER,
@@ -133,10 +133,10 @@ object AiModelCatalog {
             displayName = "OpenRouter Gemma 4 26B Free",
             priorityTier = 2,
             contextWindowTokens = 128_000,
-            safePromptBudgetTokens = 5_500,
+            safePromptBudgetTokens = 10_000,
             supportsVision = true,
             isUltraFast = true,
-            maxOutputTokens = 1_300
+            maxOutputTokens = 8_192
         ),
 
         // =========================================================================
@@ -148,10 +148,10 @@ object AiModelCatalog {
             displayName = "Cloudflare Llama 3.3 70B Fast",
             priorityTier = 3,
             contextWindowTokens = 24_000,
-            safePromptBudgetTokens = 4_000,
+            safePromptBudgetTokens = 8_000,
             supportsVision = false,
             isHighReasoning = true,
-            maxOutputTokens = 1_400
+            maxOutputTokens = 8_192
         ),
         AiModelSpec(
             provider = AiProviderId.CLOUDFLARE,
@@ -159,11 +159,11 @@ object AiModelCatalog {
             displayName = "Cloudflare Gemma 4 26B Vision",
             priorityTier = 3,
             contextWindowTokens = 32_000,
-            safePromptBudgetTokens = 4_000,
+            safePromptBudgetTokens = 8_000,
             supportsVision = true,
             supportsTools = true,
             isUltraFast = true,
-            maxOutputTokens = 1_300
+            maxOutputTokens = 8_192
         ),
 
         // =========================================================================
@@ -171,15 +171,15 @@ object AiModelCatalog {
         // =========================================================================
         AiModelSpec(
             provider = AiProviderId.FIREBASE_GEMINI,
-            modelId = "gemini-3.8-flash",
-            displayName = "Firebase Gemini 3.8 Flash",
+            modelId = "gemini-4-hydrogen",
+            displayName = "Firebase Gemini 4 Hydrogen",
             priorityTier = 4,
             contextWindowTokens = 1_000_000,
-            safePromptBudgetTokens = 12_000,
+            safePromptBudgetTokens = 32_000,
             supportsVision = true,
             supportsTools = true,
             isHighReasoning = true,
-            maxOutputTokens = 1_800
+            maxOutputTokens = 32_768
         ),
         AiModelSpec(
             provider = AiProviderId.FIREBASE_GEMINI,
@@ -187,10 +187,10 @@ object AiModelCatalog {
             displayName = "Firebase Gemini 3.5 Flash-Lite",
             priorityTier = 4,
             contextWindowTokens = 1_000_000,
-            safePromptBudgetTokens = 10_000,
+            safePromptBudgetTokens = 24_000,
             supportsVision = true,
             isUltraFast = true,
-            maxOutputTokens = 1_400
+            maxOutputTokens = 32_768
         )
     )
 
@@ -376,6 +376,7 @@ class IntelligentModelRouter(
     fun classifyQuery(
         query: String,
         requiresVision: Boolean = false,
+        hasBinaryDocuments: Boolean = false,
         requiresStructuredJson: Boolean = false,
         estimatedInputTokens: Int = 400
     ): QueryProfile {
@@ -385,9 +386,11 @@ class IntelligentModelRouter(
         val domain = when {
             q.containsAny(
                 "quran", "ayah", "surah", "hadith", "sunnah", "fiqh", "halal", "haram", "bid'ah", "bidah",
-                "salah", "namaz", "wudu", "zakat", "ramadan", "fasting", "hijab", "tafsir", "prophet",
-                "sahaba", "dua", "dhikr", "allah", "islam", "madhhab", "hanafi", "shafi", "maliki", "hanbali",
-                "qasr", "witr", "tahajjud", "fajr", "tawbah", "sabr", "tawakkul", "কুরআন", "হাদিস", "নামাজ", "রোজা", "দোয়া"
+                "salah", "salat", "namaz", "prayer", "waqt", "wakt", "rakat", "rak'ah", "rakah", "fard", "nafl",
+                "dhuhr", "zuhr", "asr", "maghrib", "isha", "jummah", "jumuah", "wudu", "ghusl", "zakat",
+                "ramadan", "fasting", "hijab", "tafsir", "prophet", "sahaba", "dua", "dhikr", "allah", "islam",
+                "madhhab", "hanafi", "shafi", "maliki", "hanbali", "qasr", "witr", "tahajjud", "fajr",
+                "tawbah", "sabr", "tawakkul", "কুরআন", "হাদিস", "নামাজ", "রাকাত", "ওয়াক্ত", "রোজা", "দোয়া"
             ) -> QueryDomain.ISLAMIC_KNOWLEDGE
 
             q.containsAny(
@@ -412,11 +415,12 @@ class IntelligentModelRouter(
 
         val asksDeepAnalysis = q.containsAny(
             "explain", "compare", "difference", "detailed", "analyze", "why", "evidence",
-            "ruling", "proof", "derive", "in depth", "বিস্তারিত", "পার্থক্য", "ব্যাখ্যা"
+            "ruling", "proof", "derive", "in depth", "how many", "all ", "every", "list",
+            "table", "chart", "breakdown", "complete", "full", "বিস্তারিত", "পার্থক্য", "ব্যাখ্যা", "সব"
         )
 
         val complexity = when {
-            requiresVision || requiresStructuredJson || wordCount >= 32 ||
+            requiresVision || requiresStructuredJson || wordCount >= 26 ||
                 domain == QueryDomain.ISLAMIC_KNOWLEDGE ||
                 domain == QueryDomain.CODING_TECHNICAL ||
                 domain == QueryDomain.MULTI_STEP_PLANNING ||
@@ -433,6 +437,7 @@ class IntelligentModelRouter(
             domain = domain,
             complexity = complexity,
             requiresVision = requiresVision,
+            hasBinaryDocuments = hasBinaryDocuments,
             requiresStructuredJson = requiresStructuredJson,
             estimatedInputTokens = estimatedInputTokens
         )
@@ -487,6 +492,14 @@ class IntelligentModelRouter(
             }
             if (profile.requiresVision && spec.supportsVision) {
                 score += 45.0
+                if (spec.provider == AiProviderId.FIREBASE_GEMINI) {
+                    // Firebase Gemini natively inspects high-res photos & meal plates reliably on first try
+                    score += 620.0
+                }
+            }
+            if (profile.hasBinaryDocuments && spec.provider == AiProviderId.FIREBASE_GEMINI) {
+                // Native PDF, audio, and multi-file binary inspection via Gemini inlineData
+                score += 680.0
             }
 
             // Immediately jump away from a provider that just failed on this turn
@@ -602,7 +615,7 @@ class IntelligentModelRouter(
                             safePromptBudgetTokens = min(ctx / 3, 6_000),
                             supportsVision = hasVision,
                             isHighReasoning = id.contains("70b", true) || id.contains("ultra", true) || id.contains("31b", true),
-                            maxOutputTokens = 1_400
+                            maxOutputTokens = 3_200
                         )
                     )
                     if (discovered.size >= 6) break

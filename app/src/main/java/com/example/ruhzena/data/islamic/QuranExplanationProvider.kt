@@ -149,18 +149,46 @@ object QuranExplanationProvider {
 
     fun buildExplanation(ayah: QuranAyah, webContextEn: String? = null): AyahExplanation {
         val meta = SurahCatalog.getMeta(ayah.surahNumber)
+        val surahAuth = SurahAuthenticContextCatalog.forSurah(ayah.surahNumber)
         val curated = curatedMap[ayah.surahNumber to ayah.ayahNumber]
 
-        val explanationEn = curated?.first?.first ?: buildString {
-            append("Surah ${meta.englishName} (${meta.englishMeaning}) is a ${meta.revelationPlace} revelation of ${meta.ayahCount} ayahs. ")
-            append("In verse ${ayah.surahNumber}:${ayah.ayahNumber}, reflection centers on the wording \"${ayah.englishTranslation.take(180)}\" — inviting mindful gratitude, moral clarity, and sincere worship.")
+        val explanationEn = curated?.first?.first?.let { curatedText ->
+            buildString {
+                append(curatedText)
+                append("\n\n")
+                append(surahAuth.coreThemesEn)
+                if (!webContextEn.isNullOrBlank()) {
+                    append("\n\nAdditional Classical Context: ").append(webContextEn)
+                }
+            }
+        } ?: buildString {
+            append("Verse Meaning & Thematic Focus (${ayah.surahNumber}:${ayah.ayahNumber}): ")
+            append("In Surah ${meta.englishName} ('${meta.englishMeaning}'), this verse states: \"${ayah.englishTranslation}\". ")
+            append("\n\n")
+            append(surahAuth.coreThemesEn)
+            append("\n\nProphetic Virtue & Guidance: ")
+            append(surahAuth.propheticVirtueEn)
             if (!webContextEn.isNullOrBlank()) {
-                append("\n\nReference Context: ").append(webContextEn)
+                append("\n\nAdditional Reference Context: ").append(webContextEn)
             }
         }
-        val explanationBn = curated?.first?.second ?: buildString {
-            append("সূরা ${meta.banglaName} (${if (meta.revelationPlace == "Meccan") "মক্কী" else "মাদানী"} সূরা, মোট ${meta.ayahCount} আয়াত)। ")
-            append("${ayah.surahNumber}:${ayah.ayahNumber} নং আয়াতে \"${ayah.banglaTranslation.take(180)}\" — এই বাণী মানুষের হৃদয়ে তাকওয়া, কৃতজ্ঞতা ও সঠিক পথের দিশা জাগ্রত করে।")
+
+        val explanationBn = curated?.first?.second?.let { curatedText ->
+            buildString {
+                append(curatedText)
+                append("\n\n")
+                append(surahAuth.coreThemesBn)
+                if (!webContextEn.isNullOrBlank()) {
+                    append("\n\nঅতিরিক্ত প্রাসঙ্গিক তথ্য (EN): ").append(webContextEn)
+                }
+            }
+        } ?: buildString {
+            append("আয়াতের ভাবার্থ ও বিশ্লেষণ (${ayah.surahNumber}:${ayah.ayahNumber}): ")
+            append("সূরা ${meta.banglaName}-এর এই আয়াতে বলা হয়েছে: \"${ayah.banglaTranslation}\"। ")
+            append("\n\n")
+            append(surahAuth.coreThemesBn)
+            append("\n\nনববী ফজিলত ও নির্দেশনা: ")
+            append(surahAuth.propheticVirtueBn)
             if (!webContextEn.isNullOrBlank()) {
                 append("\n\nঐতিহাসিক/প্রাসঙ্গিক তথ্য (EN): ").append(webContextEn)
             }
@@ -168,49 +196,41 @@ object QuranExplanationProvider {
 
         val lessonEn = curated?.second?.first ?: when {
             ayah.englishTranslation.contains("mercy", true) || ayah.englishTranslation.contains("forgiv", true) ->
-                "Turn to Allah with sincere hope and reflect mercy in how you treat others today."
+                "Turn to Allah with sincere hope and reflect mercy in how you treat your family, neighbors, and yourself today."
             ayah.englishTranslation.contains("pray", true) || ayah.englishTranslation.contains("worship", true) ->
-                "Strengthen consistency in your five daily prayers and quiet remembrance."
+                "Strengthen khushu' and consistency in your five daily prayers and quiet remembrance of Allah."
             ayah.englishTranslation.contains("patient", true) || ayah.englishTranslation.contains("endure", true) ->
-                "Hold steady with Sabr (patience); challenges carry growth and unseen wisdom."
+                "Hold steady with Sabr (patience); every test carries unseen wisdom and elevates your rank with Allah."
             else ->
-                "Pause on this verse after listening to the recitation and apply one practical good deed from its message today."
+                "Pause on this verse after listening to the recitation, reflect on its place within Surah ${meta.englishName}, and apply one concrete good deed from its message today."
         }
 
         val lessonBn = curated?.second?.second ?: when {
             ayah.banglaTranslation.contains("ক্ষমা") || ayah.banglaTranslation.contains("রহমত") || ayah.banglaTranslation.contains("দয়া") ->
-                "আল্লাহর রহমতের আশা রাখুন এবং অন্যের সাথেও ক্ষমা ও দয়াশীল আচরণ করুন।"
+                "আল্লাহর অসীম রহমতের আশা রাখুন এবং পরিবার ও মানুষের সাথেও ক্ষমা ও দয়াশীল আচরণ করুন।"
             ayah.banglaTranslation.contains("নামাজ") || ayah.banglaTranslation.contains("ইবাদত") ->
-                "পাঁচ ওয়াক্ত নামাজ সময়মতো ও মনোযোগের সাথে আদায়ের চেষ্টা করুন।"
+                "পাঁচ ওয়াক্ত নামাজ সময়মতো, ধীরস্থিরভাবে ও গভীর মনোযোগের সাথে আদায়ের চেষ্টা করুন।"
             ayah.banglaTranslation.contains("ধৈর্য") || ayah.banglaTranslation.contains("সবর") ->
-                "কঠিন পরিস্থিতিতে ধৈর্য ধরুন; আল্লাহর ওপর ভরসায় কল্যাণ নিহিত থাকে।"
+                "কঠিন পরিস্থিতিতে অটল ধৈর্য ধারণ করুন; আল্লাহর ফয়সালায় কল্যাণ নিহিত থাকে।"
             else ->
-                "ক্বারীর তিলাওয়াত শোনার পর আয়াতটির অর্থ নিয়ে কিছুক্ষণ ভাবুন এবং আজকের জীবনে একটি বাস্তব আমল প্রয়োগ করুন।"
+                "ক্বারীর তিলাওয়াত শোনার পর সূরা ${meta.banglaName}-এর মূল প্রেক্ষাপট মাথায় রেখে আয়াতটি নিয়ে ভাবুন এবং আজকের জীবনে একটি বাস্তব আমল প্রয়োগ করুন।"
         }
 
-        val surahContextEn = "Surah ${meta.number}: ${meta.englishName} (${meta.arabicName}) — '${meta.englishMeaning}' • Revealed in ${meta.revelationPlace} • ${meta.ayahCount} Ayahs."
-        val surahContextBn = "সূরা ${meta.number}: ${meta.banglaName} (${meta.arabicName}) • ${if (meta.revelationPlace == "Meccan") "মক্কী" else "মাদানী"} • ${meta.ayahCount} আয়াত।"
+        val surahContextEn = "Surah ${meta.number}: ${meta.englishName} (${meta.arabicName}) — ${surahAuth.periodDetailEn} • ${meta.ayahCount} Ayahs"
+        val surahContextBn = "সূরা ${meta.number}: ${meta.banglaName} (${meta.arabicName}) — ${surahAuth.periodDetailBn} • ${meta.ayahCount} আয়াত"
 
         val deeperContextEn = buildString {
-            append("Revelation & Narrative Flow: Revealed during the ${meta.revelationPlace} period of Prophetic mission, Surah ${meta.englishName} (${meta.englishMeaning}) addresses ")
-            when {
-                meta.number == 1 -> append("the core covenant between the servant and Allah—moving from praise (1:1-4) to exclusive worship & reliance (1:5) to asking for the Straight Path (1:6-7).")
-                meta.number == 2 && ayah.ayahNumber == 255 -> append("amid Madani verses establishing community strength, charity, and resilience—grounding believers in Allah's absolute sovereignty before earthly challenges.")
-                meta.revelationPlace == "Meccan" -> append("tawhid, inner resilience, moral accountability, and the certainty of the Hereafter when early believers faced social pressure.")
-                else -> append("practical community ethics, worship structure, justice, and spiritual steadiness in everyday family and civic life.")
-            }
+            append(surahAuth.revelationBackgroundEn)
+            append("\n\n")
+            append(surahAuth.propheticVirtueEn)
             if (!webContextEn.isNullOrBlank()) {
                 append("\n\n").append(webContextEn)
             }
         }
         val deeperContextBn = buildString {
-            append("সূরা ও ঐতিহাসিক প্রেক্ষাপট: ${if (meta.revelationPlace == "Meccan") "মক্কী" else "মাদানী"} যুগে অবতীর্ণ সূরা ${meta.banglaName}-এর ${ayah.ayahNumber} নং আয়াতটি ")
-            when {
-                meta.number == 1 -> append("বান্দা ও আল্লাহর মধ্যকার মৌলিক সম্পর্কের ধারাবাহিকতায় এসেছে—শুরুতে হামদ ও রহমত (১:১-৪), মাঝে ইবাদত ও সাহায্যের অঙ্গীকার (১:৫) এবং শেষে হেদায়াতের দুআ (১:৬-৭)।")
-                meta.number == 2 && ayah.ayahNumber == 255 -> append("মাদানী সমাজ ও ঈমানদারদের দৃঢ়তা গঠনের প্রেক্ষাপটে অবতীর্ণ হয়েছে—যাতে হৃদয়ে আল্লাহর একচ্ছত্র সার্বভৌমত্ব ও সুরক্ষার বিশ্বাস সুদৃঢ় হয়।")
-                meta.revelationPlace == "Meccan" -> append("তাওহীদ, আখিরাতের জবাবদিহিতা এবং প্রতিকূল পরিবেশে মুমিনের অন্তরের ধৈর্য ও দৃঢ়তা গড়ে তোলার ধারাবাহিকতায় অবতীর্ণ।")
-                else -> append("বাস্তব জীবন, ইবাদত, ন্যায়বিচার ও পারিবারিক-সামাজিক শৃঙ্খলার দিকনির্দেশনার অংশ হিসেবে এসেছে।")
-            }
+            append(surahAuth.revelationBackgroundBn)
+            append("\n\n")
+            append(surahAuth.propheticVirtueBn)
             if (!webContextEn.isNullOrBlank()) {
                 append("\n\nপ্রাসঙ্গিক তথ্য (EN): ").append(webContextEn)
             }
@@ -228,9 +248,9 @@ object QuranExplanationProvider {
             surahContextEn = surahContextEn,
             surahContextBn = surahContextBn,
             sourceNote = if (!webContextEn.isNullOrBlank()) {
-                "RuhZena Tafsir Summary + Online Surah Context"
+                "${surahAuth.classicalSourceRef} + Online Context"
             } else {
-                "RuhZena Grounded Surah & Tafsir Context"
+                surahAuth.classicalSourceRef
             },
             deeperContextEn = deeperContextEn,
             deeperContextBn = deeperContextBn

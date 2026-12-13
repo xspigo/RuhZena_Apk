@@ -29,19 +29,91 @@ data class QuranReciter(
     val nameEn: String,
     val nameBn: String,
     val style: String,
-    val bitrate: Int = 128
+    val bitrate: Int = 128,
+    val everyAyahFolder: String? = null,
+    val preferEveryAyahPrimary: Boolean = false
 ) {
     fun audioUrlForGlobalAyah(globalAyahNumber: Int): String =
         "https://cdn.islamic.network/quran/audio/$bitrate/$id/$globalAyahNumber.mp3"
+
+    fun everyAyahUrlForAyah(surahNumber: Int, ayahNumber: Int): String? {
+        val folder = everyAyahFolder ?: return null
+        if (folder.isBlank()) return null
+        val s = surahNumber.coerceIn(1, 114).toString().padStart(3, '0')
+        val a = ayahNumber.coerceAtLeast(1).toString().padStart(3, '0')
+        return "https://everyayah.com/data/$folder/$s$a.mp3"
+    }
+
+    fun audioUrlForAyah(surahNumber: Int, ayahNumber: Int, globalAyahNumber: Int): String {
+        if (preferEveryAyahPrimary) {
+            everyAyahUrlForAyah(surahNumber, ayahNumber)?.let { return it }
+        }
+        return audioUrlForGlobalAyah(globalAyahNumber)
+    }
+
+    /**
+     * Ordered list of primary + fallback CDN mirrors so offline downloads succeed reliably
+     * even if one CDN throttles or drops a connection.
+     */
+    fun audioCandidateUrlsForAyah(surahNumber: Int, ayahNumber: Int, globalAyahNumber: Int): List<String> {
+        val primary = audioUrlForAyah(surahNumber, ayahNumber, globalAyahNumber)
+        val cdn = audioUrlForGlobalAyah(globalAyahNumber)
+        val everyAyah = everyAyahUrlForAyah(surahNumber, ayahNumber)
+        return listOfNotNull(primary, everyAyah, cdn).distinct()
+    }
 }
 
 object SurahCatalog {
     val reciters = listOf(
-        QuranReciter("ar.alafasy", "Mishary Rashid Alafasy", "মিশারি রশিদ আল-আফাসি", "Murattal • Kuwait", 128),
-        QuranReciter("ar.abdulbasitmurattal", "Abdul Basit Abdul Samad", "আবদুল বাসিত আবদুস সামাদ", "Murattal • Egypt", 64),
-        QuranReciter("ar.husary", "Mahmoud Khalil Al-Husary", "মাহমুদ খলিল আল-হুসারি", "Tajweed Clarity • Egypt", 128),
-        QuranReciter("ar.minshawi", "Muhammad Siddiq Al-Minshawi", "মুহাম্মাদ সিদ্দিক আল-মিনশাভি", "Murattal • Egypt", 128),
-        QuranReciter("ar.mahermuaiqly", "Maher Al-Muaiqly", "মাহের আল-মুআইকলি", "Murattal • Makkah", 128)
+        QuranReciter(
+            id = "ar.alafasy",
+            nameEn = "Mishary Rashid Alafasy",
+            nameBn = "মিশারি রশিদ আল-আফাসি",
+            style = "Murattal • Kuwait",
+            bitrate = 128,
+            everyAyahFolder = "Alafasy_128kbps"
+        ),
+        QuranReciter(
+            id = "ar.yasseraldosari",
+            nameEn = "Yasser Al-Dosari",
+            nameBn = "ইয়াসির আল-দোসারি",
+            style = "Murattal • Makkah",
+            bitrate = 128,
+            everyAyahFolder = "Yasser_Ad-Dussary_128kbps",
+            preferEveryAyahPrimary = true
+        ),
+        QuranReciter(
+            id = "ar.abdulbasitmurattal",
+            nameEn = "Abdul Basit Abdul Samad",
+            nameBn = "আবদুল বাসিত আবদুস সামাদ",
+            style = "Murattal • Egypt",
+            bitrate = 64,
+            everyAyahFolder = "Abdul_Basit_Murattal_64kbps"
+        ),
+        QuranReciter(
+            id = "ar.husary",
+            nameEn = "Mahmoud Khalil Al-Husary",
+            nameBn = "মাহমুদ খলিল আল-হুসারি",
+            style = "Tajweed Clarity • Egypt",
+            bitrate = 128,
+            everyAyahFolder = "Husary_128kbps"
+        ),
+        QuranReciter(
+            id = "ar.minshawi",
+            nameEn = "Muhammad Siddiq Al-Minshawi",
+            nameBn = "মুহাম্মাদ সিদ্দিক আল-মিনশাভি",
+            style = "Murattal • Egypt",
+            bitrate = 128,
+            everyAyahFolder = "Minshawy_Murattal_128kbps"
+        ),
+        QuranReciter(
+            id = "ar.mahermuaiqly",
+            nameEn = "Maher Al-Muaiqly",
+            nameBn = "মাহের আল-মুআইকলি",
+            style = "Murattal • Makkah",
+            bitrate = 128,
+            everyAyahFolder = "MaherAlMuaiqly128kbps"
+        )
     )
 
     val allSurahs: List<SurahMeta> = listOf(

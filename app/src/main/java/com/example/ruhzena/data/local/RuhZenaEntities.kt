@@ -104,6 +104,21 @@ data class BookmarkEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
+@Entity(tableName = "ai_chat_sessions")
+data class AiChatSessionEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val previewText: String = "",
+    val personalityId: String = "PEACE_COMPANION",
+    val messageCount: Int = 0,
+    val isPinned: Boolean = false,
+    val isTitleAiGenerated: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
 @Entity(tableName = "ai_messages")
 data class AiMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -122,6 +137,56 @@ data class CachedSurahEntity(
     @PrimaryKey val surahNumber: Int,
     val ayahsJson: String,
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "offline_duas")
+data class OfflineDuaEntity(
+    @PrimaryKey val id: String,
+    val categoryEn: String,
+    val categoryBn: String,
+    val titleEn: String,
+    val titleBn: String,
+    val arabicText: String,
+    val transliterationEn: String,
+    val transliterationBn: String,
+    val translationEn: String,
+    val translationBn: String,
+    val explanationEn: String,
+    val explanationBn: String,
+    val sourceRef: String,
+    val grading: String,
+    val sourceUrl: String,
+    val isFavorite: Boolean = false,
+    val recitedCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "tasbih_records")
+data class TasbihRecordEntity(
+    @PrimaryKey val presetId: String,
+    val titleEn: String,
+    val titleBn: String,
+    val arabicText: String,
+    val targetCount: Int = 33,
+    val currentCount: Int = 0,
+    val totalCount: Int = 0,
+    val completedCycles: Int = 0,
+    val lastDateKey: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val needsSync: Boolean = false
+)
+
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    @PrimaryKey val key: String, // "GLOBAL_OFFLINE_SYNC"
+    val lastStableSyncEpochMs: Long = 0L,
+    val quranSurahsSyncedCount: Int = 0,
+    val duaRecordsCount: Int = 0,
+    val tasbihRecordsCount: Int = 0,
+    val aiSessionsSyncedCount: Int = 0,
+    val lastStatusNote: String = ""
 )
 
 @Serializable
@@ -180,3 +245,70 @@ data class AiProviderHealthEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
+@Entity(tableName = "education_lesson_progress")
+data class EducationLessonProgressEntity(
+    @PrimaryKey val lessonId: String,
+    val completed: Boolean = false,
+    val progressPercent: Int = 0,
+    val lastOpenedAt: Long = System.currentTimeMillis(),
+    val bookmarked: Boolean = false,
+    val offlineSaved: Boolean = false,
+    val personalNote: String = "",
+    val quizBestScore: Int = 0,
+    val quizAttempts: Int = 0
+)
+
+@Serializable
+@Entity(tableName = "education_exam_attempts")
+data class EducationExamAttemptEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val examId: String,
+    val examType: String, // LESSON_QUIZ, MODULE_EXAM, LEVEL_EXAM, DAILY_CHALLENGE, ARABIC_STAGE_QUIZ
+    val levelNumber: Int = 0,
+    val moduleId: String = "",
+    val scorePercent: Int = 0,
+    val passed: Boolean = false,
+    val totalQuestions: Int = 0,
+    val correctCount: Int = 0,
+    val weakTopicIdsCsv: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "education_study_activity")
+data class EducationStudyActivityEntity(
+    @PrimaryKey val dateKey: String, // yyyy-MM-dd
+    val minutesStudied: Int = 0,
+    val lessonsCompletedCount: Int = 0,
+    val quizzesTakenCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "arabic_word_progress")
+data class ArabicWordProgressEntity(
+    @PrimaryKey val wordId: String,
+    val bookmarked: Boolean = false,
+    val collectionName: String = "Saved Words",
+    val mastered: Boolean = false,
+    val reviewCount: Int = 0,
+    val lastSearchedAt: Long = 0L
+)
+
+@Serializable
+@Entity(tableName = "arabic_writing_progress")
+data class ArabicWritingProgressEntity(
+    @PrimaryKey val itemKey: String,
+    val attempts: Int = 0,
+    val bestCoverageScore: Int = 0,
+    val mastered: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "education_search_history")
+data class EducationSearchHistoryEntity(
+    @PrimaryKey val query: String,
+    val timestamp: Long = System.currentTimeMillis()
+)

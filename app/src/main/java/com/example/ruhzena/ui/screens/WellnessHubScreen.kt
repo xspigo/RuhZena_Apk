@@ -1,6 +1,15 @@
 package com.example.ruhzena.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,8 +86,12 @@ import com.example.ruhzena.data.local.UserPreferences
 import com.example.ruhzena.data.local.WaterLogEntity
 import com.example.ruhzena.data.local.WorkoutLogEntity
 import com.example.ruhzena.ui.MealScanUiState
+import com.example.ruhzena.ui.components.TutorialTargetKeys
+import com.example.ruhzena.ui.components.tutorialTarget
 import com.example.ruhzena.ui.exercises.ExerciseDemonstrationPlayer
 import com.example.ruhzena.ui.exercises.ExerciseLibrary
+import com.example.ruhzena.ui.exercises.MuscleZone
+import com.example.ruhzena.ui.exercises.WorkoutEquipmentCatalog
 import com.example.ruhzena.ui.exercises.WorkoutProgram
 import com.example.ruhzena.ui.exercises.WorkoutProgramCatalog
 import com.example.ruhzena.ui.exercises.WorkoutStation
@@ -137,7 +150,9 @@ fun WellnessHubScreen(
     ) -> Unit,
     formatTime: (Long) -> String,
     onSelectCharacterGender: (String) -> Unit = {},
-    onAskRuhZebaAi: (String, String) -> Unit = { _, _ -> }
+    onAskRuhZebaAi: (String, String) -> Unit = { _, _ -> },
+    autoOpenMealCameraTrigger: Int = 0,
+    onConsumedAutoOpenMealCamera: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isBn = LocalAppLanguage.current == AppLanguage.BANGLA
@@ -146,7 +161,7 @@ fun WellnessHubScreen(
             FoldedDropdownOption(
                 value = WellnessSubTab.WORKOUTS,
                 label = strings.tabWorkouts,
-                subtitle = if (isBn) "৩ডি ব্যায়াম প্রদর্শনী ও প্রোগ্রাম" else "Articulated workout demos & programs",
+                subtitle = if (isBn) "ভিডিও ব্যায়াম প্রদর্শনী ও প্রোগ্রাম" else "Video workout guides & programs",
                 testTag = "wellness_tab_workouts"
             ),
             FoldedDropdownOption(
@@ -165,7 +180,11 @@ fun WellnessHubScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .tutorialTarget(TutorialTargetKeys.WORKOUT_SECTION_DROPDOWN)
+        ) {
             FoldedPageDropdown(
                 options = wellnessOptions,
                 selected = selectedTab,
@@ -175,6 +194,7 @@ fun WellnessHubScreen(
             )
         }
 
+        Box(modifier = Modifier.weight(1f)) {
         when (selectedTab) {
             WellnessSubTab.WORKOUTS -> WorkoutsAndDemosTab(
                 prefs = prefs,
@@ -208,8 +228,11 @@ fun WellnessHubScreen(
                 onReanalyzeMealPhoto = onReanalyzeMealPhoto,
                 onRestorePreviousScan = onRestorePreviousMealScan,
                 onClearMealScan = onClearMealScan,
-                onAskRuhZebaAi = onAskRuhZebaAi
+                onAskRuhZebaAi = onAskRuhZebaAi,
+                autoOpenCameraTrigger = autoOpenMealCameraTrigger,
+                onConsumedAutoOpenCamera = onConsumedAutoOpenMealCamera
             )
+        }
         }
     }
 }
@@ -238,6 +261,7 @@ private fun WorkoutsAndDemosTab(
     val isBn = LocalAppLanguage.current == AppLanguage.BANGLA
     val haptics = LocalHapticFeedback.current
 
+    var selectedEquipmentFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var exerciseSearchQuery by rememberSaveable { mutableStateOf("") }
     var selectedExercise by remember { mutableStateOf(ExerciseLibrary.exercises.first()) }
@@ -270,16 +294,44 @@ private fun WorkoutsAndDemosTab(
         Triple(weekLogs.size, weekLogs.sumOf { it.durationMinutes }, weekLogs.sumOf { it.estimatedCalories })
     }
 
-    val filteredExercises = remember(selectedCategory, exerciseSearchQuery) {
-        val byCat = when (selectedCategory) {
-            "Push-Ups" -> ExerciseLibrary.exercises.filter { it.id.contains("push_up") }
-            "Hardcore" -> ExerciseLibrary.exercises.filter { it.difficulty.equals("Advanced", ignoreCase = true) }
-            "Upper" -> ExerciseLibrary.exercises.filter { it.categoryEn.contains("Upper") }
-            "Lower" -> ExerciseLibrary.exercises.filter { it.categoryEn.contains("Lower") }
-            "Core" -> ExerciseLibrary.exercises.filter { it.categoryEn.contains("Core") }
-            "Mobility" -> ExerciseLibrary.exercises.filter { it.categoryEn.contains("Mobility") }
-            "Cardio" -> ExerciseLibrary.exercises.filter { it.categoryEn.contains("Cardio") }
+    val filteredPrograms = remember(selectedEquipmentFilter, prefs.availableEquipment) {
+        when (selectedEquipmentFilter) {
+            "My Gear" -> WorkoutProgramCatalog.programs.filter {
+                WorkoutEquipmentCatalog.matchesUserEquipment(it.equipmentTag, prefs.availableEquipment)
+            }
+            "Bodyweight" -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == "Bodyweight" }
+            WorkoutEquipmentCatalog.DUMBBELLS -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == WorkoutEquipmentCatalog.DUMBBELLS }
+            WorkoutEquipmentCatalog.RESISTANCE_BANDS -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == WorkoutEquipmentCatalog.RESISTANCE_BANDS }
+            WorkoutEquipmentCatalog.PULL_UP_BAR -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == WorkoutEquipmentCatalog.PULL_UP_BAR }
+            WorkoutEquipmentCatalog.KETTLEBELL -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == WorkoutEquipmentCatalog.KETTLEBELL }
+            WorkoutEquipmentCatalog.BARBELL_BENCH -> WorkoutProgramCatalog.programs.filter { it.equipmentTag == WorkoutEquipmentCatalog.BARBELL_BENCH }
+            else -> WorkoutProgramCatalog.programs
+        }
+    }
+
+    val filteredExercises = remember(selectedEquipmentFilter, selectedCategory, exerciseSearchQuery, prefs.availableEquipment) {
+        val byEquip = when (selectedEquipmentFilter) {
+            "My Gear" -> ExerciseLibrary.exercises.filter {
+                WorkoutEquipmentCatalog.matchesUserEquipment(it.equipmentRequired, prefs.availableEquipment)
+            }
+            "Bodyweight" -> ExerciseLibrary.exercises.filter { it.equipmentRequired == "Bodyweight" }
+            WorkoutEquipmentCatalog.DUMBBELLS -> ExerciseLibrary.exercises.filter { it.equipmentRequired == WorkoutEquipmentCatalog.DUMBBELLS }
+            WorkoutEquipmentCatalog.RESISTANCE_BANDS -> ExerciseLibrary.exercises.filter { it.equipmentRequired == WorkoutEquipmentCatalog.RESISTANCE_BANDS }
+            WorkoutEquipmentCatalog.PULL_UP_BAR -> ExerciseLibrary.exercises.filter { it.equipmentRequired == WorkoutEquipmentCatalog.PULL_UP_BAR }
+            WorkoutEquipmentCatalog.KETTLEBELL -> ExerciseLibrary.exercises.filter { it.equipmentRequired == WorkoutEquipmentCatalog.KETTLEBELL }
+            WorkoutEquipmentCatalog.BARBELL_BENCH -> ExerciseLibrary.exercises.filter { it.equipmentRequired == WorkoutEquipmentCatalog.BARBELL_BENCH }
             else -> ExerciseLibrary.exercises
+        }
+        val byCat = when (selectedCategory) {
+            "Push-Ups" -> byEquip.filter { it.id.contains("push_up") }
+            "Back" -> byEquip.filter { it.categoryEn.contains("Back") || it.activeZone == MuscleZone.SPINE_BACK }
+            "Hardcore" -> byEquip.filter { it.difficulty.equals("Advanced", ignoreCase = true) }
+            "Upper" -> byEquip.filter { it.categoryEn.contains("Upper") }
+            "Lower" -> byEquip.filter { it.categoryEn.contains("Lower") }
+            "Core" -> byEquip.filter { it.categoryEn.contains("Core") }
+            "Mobility" -> byEquip.filter { it.categoryEn.contains("Mobility") }
+            "Cardio" -> byEquip.filter { it.categoryEn.contains("Cardio") }
+            else -> byEquip
         }
         val q = exerciseSearchQuery.trim().lowercase()
         if (q.isEmpty()) byCat
@@ -287,7 +339,9 @@ private fun WorkoutsAndDemosTab(
             it.nameEn.lowercase().contains(q) ||
                 it.nameBn.contains(q) ||
                 it.musclesEn.lowercase().contains(q) ||
-                it.categoryEn.lowercase().contains(q)
+                it.categoryEn.lowercase().contains(q) ||
+                it.equipmentRequired.lowercase().contains(q) ||
+                it.movementPattern.lowercase().contains(q)
         }
     }
 
@@ -306,7 +360,7 @@ private fun WorkoutsAndDemosTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("workouts_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Weekly Consistency & Personalized Profile Cockpit
@@ -339,7 +393,9 @@ private fun WorkoutsAndDemosTab(
                         selected = false,
                         onClick = { showProfileDialog = true },
                         icon = Icons.Default.Tune,
-                        modifier = Modifier.testTag("wellness_edit_profile_button")
+                        modifier = Modifier
+                            .tutorialTarget(TutorialTargetKeys.WORKOUT_PROFILE_BTN)
+                            .testTag("wellness_edit_profile_button")
                     )
                 }
 
@@ -406,6 +462,7 @@ private fun WorkoutsAndDemosTab(
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tutorialTarget(TutorialTargetKeys.WORKOUT_RECOMMENDED_CARD)
                     .testTag("recommended_program_card"),
                 accentBorder = true,
                 onClick = { previewProgram = recommendedProgram }
@@ -449,28 +506,33 @@ private fun WorkoutsAndDemosTab(
                         color = palette.gold
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     EmeraldActionButton(
                         text = if (isBn) "প্রস্তাবিত সেশন (${recommendedProgram.durationMinutes}মি)" else "Start Recommended (${recommendedProgram.durationMinutes}m)",
                         icon = Icons.Default.PlayArrow,
                         onClick = { activeGuidedProgram = recommendedProgram },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("start_recommended_workout_button")
                     )
                     GlassFilterChip(
-                        label = if (isBn) "কাস্টম তৈরি" else "Build Custom",
+                        label = if (isBn) "কাস্টম ওয়ার্কআউট তৈরি করুন" else "Build Custom Workout",
                         selected = false,
                         icon = Icons.Default.Add,
                         onClick = { showCustomBuilder = true },
-                        modifier = Modifier.testTag("custom_workout_builder_button")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_workout_builder_button")
                     )
                 }
             }
         }
 
-        // 2. Curated Guided Workout Programs
+        // 2. Equipment Filter & Curated Guided Workout Programs
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -479,18 +541,40 @@ private fun WorkoutsAndDemosTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isBn) "গাইডেড হোম ওয়ার্কআউট প্রোগ্রাম" else "Guided Workout Programs",
+                        text = if (isBn) "গাইডেড ওয়ার্কআউট প্রোগ্রাম" else "Guided Workout Programs",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary
                     )
                     Text(
-                        text = if (isBn) "${WorkoutProgramCatalog.programs.size} প্রোগ্রাম" else "${WorkoutProgramCatalog.programs.size} Programs",
+                        text = if (isBn) "${filteredPrograms.size} প্রোগ্রাম" else "${filteredPrograms.size} Programs",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.gold
                     )
                 }
 
-                WorkoutProgramCatalog.programs.forEach { program ->
+                // Equipment filter strip (Bodyweight, My Gear, Dumbbells, Bands, Pull-Up Bar, Kettlebell, Barbell)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val equipFilters = listOf(
+                        "All" to (if (isBn) "সব সরঞ্জাম" else "All Gear"),
+                        "My Gear" to (if (isBn) "আমার সরঞ্জাম" else "My Equipment"),
+                        "Bodyweight" to (if (isBn) "বডিওয়েট" else "No Equipment"),
+                        WorkoutEquipmentCatalog.DUMBBELLS to (if (isBn) "ডাম্বেল" else "Dumbbells"),
+                        WorkoutEquipmentCatalog.RESISTANCE_BANDS to (if (isBn) "ব্যান্ড" else "Bands"),
+                        WorkoutEquipmentCatalog.PULL_UP_BAR to (if (isBn) "পুল-আপ বার" else "Pull-Up Bar"),
+                        WorkoutEquipmentCatalog.KETTLEBELL to (if (isBn) "কেটলবেল" else "Kettlebell"),
+                        WorkoutEquipmentCatalog.BARBELL_BENCH to (if (isBn) "বারবেল/জিম" else "Barbell & Gym")
+                    )
+                    items(equipFilters) { (key, label) ->
+                        GlassFilterChip(
+                            label = label,
+                            selected = selectedEquipmentFilter == key,
+                            onClick = { selectedEquipmentFilter = key },
+                            modifier = Modifier.testTag("workout_equip_filter_${key.lowercase().replace(" ", "_")}")
+                        )
+                    }
+                }
+
+                filteredPrograms.forEach { program ->
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -566,7 +650,7 @@ private fun WorkoutsAndDemosTab(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isBn) "ব্যায়ামের সঠিক ভঙ্গি ও ফর্ম স্টুডিও" else "Exercise Form Library & Demo Studio",
+                    text = if (isBn) "ব্যায়ামের সঠিক ভঙ্গি লাইব্রেরি" else "Exercise Form Library",
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary
                 )
@@ -585,10 +669,11 @@ private fun WorkoutsAndDemosTab(
                     colors = wellnessFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tutorialTarget(TutorialTargetKeys.WORKOUT_SEARCH_INPUT)
                         .testTag("workout_search_input")
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf("All", "Push-Ups", "Hardcore", "Upper", "Lower", "Core", "Mobility", "Cardio")) { cat ->
+                    items(listOf("All", "Upper", "Lower", "Back", "Core", "Push-Ups", "Hardcore", "Mobility", "Cardio")) { cat ->
                         GlassFilterChip(
                             label = cat,
                             selected = selectedCategory == cat,
@@ -598,15 +683,18 @@ private fun WorkoutsAndDemosTab(
                 }
                 if (filteredExercises.isEmpty()) {
                     Text(
-                        text = if (isBn) "কোনো ব্যায়াম পাওয়া যায়নি—অন্য শব্দ দিয়ে খুঁজুন।" else "No matching exercises found.",
+                        text = if (isBn) "এই ফিল্টারে কোনো ব্যায়াম নেই—সব সরঞ্জাম বা অন্য বিভাগ বেছে নিন।" else "No matching exercises for this equipment/category filter.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textMuted
                     )
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filteredExercises, key = { it.id }) { ex ->
+                            val equipShort = if (ex.equipmentRequired != "Bodyweight") {
+                                " (${if (isBn) WorkoutEquipmentCatalog.equipmentBadgeBn(ex.equipmentRequired) else ex.equipmentRequired})"
+                            } else ""
                             GlassFilterChip(
-                                label = if (isBn) ex.nameBn else ex.nameEn,
+                                label = (if (isBn) ex.nameBn else ex.nameEn) + equipShort,
                                 selected = selectedExercise.id == ex.id,
                                 onClick = { selectedExercise = ex },
                                 modifier = Modifier.testTag("exercise_chip_${ex.id}")
@@ -664,7 +752,7 @@ private fun WorkoutsAndDemosTab(
                 DetailBulletBlock(strings.progressionOption, if (isBn) selectedExercise.progressionBn else selectedExercise.progressionEn, palette.accentSoft)
                 Spacer(modifier = Modifier.height(10.dp))
                 GlassFilterChip(
-                    label = if (isBn) "রূহযেবা AI কোচিং" else "Ask RuhZeba AI",
+                    label = if (isBn) "রূহযেনা AI কোচিং" else "Ask RuhZena AI",
                     selected = false,
                     icon = Icons.Default.AutoAwesome,
                     onClick = {
@@ -789,6 +877,7 @@ private fun WorkoutsAndDemosTab(
         GuidedWorkoutPreviewDialog(
             program = program,
             isBn = isBn,
+            characterGender = prefs.characterGender,
             onDismiss = { previewProgram = null },
             onStartWorkout = {
                 previewProgram = null
@@ -987,8 +1076,34 @@ private fun pickRecommendedProgram(prefs: UserPreferences): WorkoutProgram {
     val lim = prefs.fitnessLimitation.lowercase()
     val goal = prefs.fitnessGoal.lowercase()
     val lvl = prefs.fitnessLevel.lowercase()
+    val selectedGear = WorkoutEquipmentCatalog.parseSelected(prefs.availableEquipment)
     val hasKnee = lim.contains("knee") || lim.contains("joint")
     val hasBack = lim.contains("back")
+
+    // Prioritize matching equipment-based programs when the user owns workout equipment!
+    if (selectedGear.any { it != WorkoutEquipmentCatalog.NONE }) {
+        val equipmentPick = when {
+            hasBack && selectedGear.contains(WorkoutEquipmentCatalog.RESISTANCE_BANDS) ->
+                WorkoutProgramCatalog.programs.firstOrNull { it.id == "resistance_band_sculpt" }
+            selectedGear.contains(WorkoutEquipmentCatalog.BARBELL_BENCH) || selectedGear.contains(WorkoutEquipmentCatalog.FULL_GYM) ->
+                WorkoutProgramCatalog.programs.firstOrNull { it.id == "barbell_gym_foundations" }
+            selectedGear.contains(WorkoutEquipmentCatalog.DUMBBELLS) ->
+                if (goal.contains("leg") || goal.contains("lower")) {
+                    WorkoutProgramCatalog.programs.firstOrNull { it.id == "dumbbell_lower_athletic" }
+                } else {
+                    WorkoutProgramCatalog.programs.firstOrNull { it.id == "dumbbell_total_strength" }
+                }
+            selectedGear.contains(WorkoutEquipmentCatalog.KETTLEBELL) ->
+                WorkoutProgramCatalog.programs.firstOrNull { it.id == "kettlebell_conditioning" }
+            selectedGear.contains(WorkoutEquipmentCatalog.PULL_UP_BAR) ->
+                WorkoutProgramCatalog.programs.firstOrNull { it.id == "pullup_bar_calisthenics" }
+            selectedGear.contains(WorkoutEquipmentCatalog.RESISTANCE_BANDS) ->
+                WorkoutProgramCatalog.programs.firstOrNull { it.id == "resistance_band_sculpt" }
+            else -> null
+        }
+        if (equipmentPick != null) return equipmentPick
+    }
+
     return when {
         hasKnee && (goal.contains("posture") || goal.contains("flexibility")) ->
             WorkoutProgramCatalog.programs.firstOrNull { it.id == "core_posture_reset" }
@@ -1079,9 +1194,14 @@ private fun FitnessProfileDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                val dialogLang = LocalAppLanguage.current
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Beginner", "Intermediate", "Advanced").forEach { lvl ->
-                        GlassFilterChip(label = lvl, selected = level == lvl, onClick = { level = lvl })
+                        GlassFilterChip(
+                            label = OnboardingOptionLocalizer.fitnessLevel(lvl, dialogLang),
+                            selected = level == lvl,
+                            onClick = { level = lvl }
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -1091,13 +1211,30 @@ private fun FitnessProfileDialog(
                     singleLine = true,
                     colors = wellnessFieldColors()
                 )
-                OutlinedTextField(
-                    value = equip,
-                    onValueChange = { equip = it },
-                    label = { Text(strings.equipmentLabel) },
-                    singleLine = true,
-                    colors = wellnessFieldColors()
+                val selectedEquipSet = WorkoutEquipmentCatalog.parseSelected(equip)
+                Text(
+                    text = OnboardingOptionLocalizer.equipmentQuestion(dialogLang),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.accentSoft
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WorkoutEquipmentCatalog.selectableOptions.chunked(2).forEach { rowPair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowPair.forEach { opt ->
+                                GlassFilterChip(
+                                    label = OnboardingOptionLocalizer.equipmentOption(opt.id, dialogLang),
+                                    selected = selectedEquipSet.contains(opt.id),
+                                    onClick = { equip = WorkoutEquipmentCatalog.toggleOption(equip, opt.id) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowPair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = limitation,
                     onValueChange = { limitation = it },

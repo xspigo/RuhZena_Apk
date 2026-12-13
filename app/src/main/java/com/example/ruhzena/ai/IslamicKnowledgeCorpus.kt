@@ -12,7 +12,8 @@ data class AiEvidenceResponse(
     val aiSynthesis: String,
     val sourceLinks: List<String> = emptyList(),
     val retrievalModeLabel: String = "Local Verified Corpus",
-    val actionTags: List<String> = emptyList()
+    val actionTags: List<String> = emptyList(),
+    val videoLinks: List<String> = emptyList()
 )
 
 data class KnowledgeEntry(

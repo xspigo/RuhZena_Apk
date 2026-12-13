@@ -101,6 +101,67 @@ function validBookmark(uid) {
   };
 }
 
+function validAiSession(uid) {
+  const ts = nowPast();
+  return {
+    userId: uid,
+    sessionId: 'chat_101',
+    title: 'Ruling on Digital Currency',
+    preview: 'Is trading virtual currency halal?',
+    isPinned: true,
+    isTitleAiGenerated: true,
+    createdAtMs: Date.now() - 5000,
+    updatedAtMs: Date.now() - 1000,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validAiMessage(uid) {
+  const ts = nowPast();
+  return {
+    userId: uid,
+    sessionId: 'chat_101',
+    role: 'assistant',
+    text: 'Here is a well-researched scholarly answer.',
+    mode: 'SCHOLAR',
+    timestampMs: Date.now() - 1000,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validAiMemory(uid) {
+  const ts = nowPast();
+  return {
+    userId: uid,
+    category: 'preference',
+    factKey: 'study_goal',
+    factValue: 'Memorizing Juz Amma',
+    importance: 4,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validTasbihRecord(uid) {
+  const ts = nowPast();
+  return {
+    userId: uid,
+    presetId: 'subhanallah',
+    titleEn: 'SubhanAllah',
+    titleBn: 'সুবহানাল্লাহ',
+    arabicText: 'سُبْحَانَ اللَّهِ',
+    targetCount: 33,
+    currentCount: 12,
+    totalCount: 145,
+    completedCycles: 4,
+    lastDateKey: '2026-11-24',
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
 describe('RuhZena Firestore Security Rules', () => {
   before(async () => {
     const [host, portStr] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085').split(':');
@@ -194,6 +255,52 @@ describe('RuhZena Firestore Security Rules', () => {
         updatedAt: nowPast(),
       })
     );
+
+    // Owner update with full onboarding + granular per-section tutorial fields succeeds
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').update({
+        onboardingCompleted: true,
+        ageYears: 27,
+        weightKg: 70,
+        heightCm: 175,
+        fitnessLevel: 'Intermediate',
+        fitnessGoal: 'Strength & Stamina',
+        availableEquipment: 'Dumbbells & Mat',
+        fitnessLimitation: 'None',
+        themeMode: 'DARK',
+        countryCode: 'BD',
+        countryName: 'Bangladesh',
+        locationName: 'Dhaka',
+        latitude: 23.8103,
+        longitude: 90.4125,
+        locationTimeZoneId: 'Asia/Dhaka',
+        prayerCalcMethod: 'KARACHI',
+        asrJuristicMethod: 'HANAFI',
+        tutorialCompleted: true,
+        completedTutorialPagesCsv: 'DEEN,GROWTH,HEALTH,HOME,QURAN',
+        updatedAt: nowPast(),
+      })
+    );
+
+    // Out-of-range age, latitude, or oversized tutorial CSV rejected
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').update({
+        ageYears: 200,
+        updatedAt: nowPast(),
+      })
+    );
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').update({
+        latitude: 120.5,
+        updatedAt: nowPast(),
+      })
+    );
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').update({
+        completedTutorialPagesCsv: 'x'.repeat(601),
+        updatedAt: nowPast(),
+      })
+    );
   });
 
   it('enforces owner-only CRUD & list queries on habits, journal, workouts, water_logs, and bookmarks', async () => {
@@ -266,5 +373,76 @@ describe('RuhZena Firestore Security Rules', () => {
       aliceDb.collection('users').doc('user_alice').collection('bookmarks').doc('QURAN_1_1').delete()
     );
     await assertFails(bobDb.collection('users').doc('user_alice').collection('bookmarks').get());
+  });
+
+  it('enforces owner-only CRUD and validation on ai_sessions, ai_messages, ai_memories, and tasbih_records', async () => {
+    const aliceDb = testEnv.authenticatedContext('user_alice').firestore(DB_ID);
+    const bobDb = testEnv.authenticatedContext('user_bob').firestore(DB_ID);
+
+    // AI Chat Sessions
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('ai_sessions').doc('chat_101').set(validAiSession('user_alice'))
+    );
+    await assertSucceeds(aliceDb.collection('users').doc('user_alice').collection('ai_sessions').get());
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('ai_sessions').doc('chat_101').update({
+        title: 'Digital Currency Fiqh Guide',
+        isPinned: false,
+        updatedAtMs: Date.now(),
+        updatedAt: nowPast(),
+      })
+    );
+    await assertFails(bobDb.collection('users').doc('user_alice').collection('ai_sessions').get());
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').collection('ai_sessions').doc('chat_101').update({
+        sessionId: 'tampered',
+        updatedAt: nowPast(),
+      })
+    );
+
+    // AI Messages
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('ai_messages').doc('msg_1').set(validAiMessage('user_alice'))
+    );
+    await assertSucceeds(aliceDb.collection('users').doc('user_alice').collection('ai_messages').get());
+    await assertFails(bobDb.collection('users').doc('user_alice').collection('ai_messages').doc('msg_1').get());
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').collection('ai_messages').doc('msg_bad').set({
+        ...validAiMessage('user_alice'),
+        role: 'system',
+      })
+    );
+
+    // AI Memories
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('ai_memories').doc('mem_1').set(validAiMemory('user_alice'))
+    );
+    await assertSucceeds(aliceDb.collection('users').doc('user_alice').collection('ai_memories').get());
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').collection('ai_memories').doc('mem_bad').set({
+        ...validAiMemory('user_alice'),
+        importance: 10,
+      })
+    );
+
+    // Tasbih Records
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('tasbih_records').doc('tasbih_subhanallah').set(validTasbihRecord('user_alice'))
+    );
+    await assertSucceeds(aliceDb.collection('users').doc('user_alice').collection('tasbih_records').get());
+    await assertSucceeds(
+      aliceDb.collection('users').doc('user_alice').collection('tasbih_records').doc('tasbih_subhanallah').update({
+        currentCount: 15,
+        totalCount: 148,
+        updatedAt: nowPast(),
+      })
+    );
+    await assertFails(bobDb.collection('users').doc('user_alice').collection('tasbih_records').get());
+    await assertFails(
+      aliceDb.collection('users').doc('user_alice').collection('tasbih_records').doc('tasbih_bad').set({
+        ...validTasbihRecord('user_alice'),
+        targetCount: 0,
+      })
+    );
   });
 });

@@ -1,71 +1,314 @@
 package com.example.ruhzena.data.islamic
 
-object BanglaPhoneticConverter {
-    /**
-     * Converts standard Latin Quran transliteration into readable Bangla phonetic reading aid
-     * when a Surah is downloaded dynamically from verified Quran datasets.
-     */
-    fun toBanglaPhonetic(latin: String): String {
-        if (latin.isBlank()) return ""
-        val normalized = latin
-            .replace("'", "আ")
-            .replace("’", "আ")
-            .replace("dh", "য")
-            .replace("Dh", "য")
-            .replace("th", "ছ")
-            .replace("Th", "ছ")
-            .replace("kh", "খ")
-            .replace("Kh", "খ")
-            .replace("gh", "গ")
-            .replace("Gh", "গ")
-            .replace("sh", "শ")
-            .replace("Sh", "শ")
-            .replace("aa", "আ")
-            .replace("ee", "ঈ")
-            .replace("oo", "ঊ")
-            .replace("ai", "আই")
-            .replace("aw", "আও")
-            .replace("ay", "আই")
+import com.example.ruhzena.core.i18n.AppLanguage
 
-        val sb = StringBuilder()
-        var i = 0
-        while (i < normalized.length) {
-            val ch = normalized[i]
-            val lower = ch.lowercaseChar()
-            val mapped = when (lower) {
-                'a' -> "আ"
-                'b' -> "ব"
-                'c' -> "স"
-                'd' -> "দ"
-                'e' -> "এ"
-                'f' -> "ফ"
-                'g' -> "গ"
-                'h' -> "হ"
-                'i' -> "ই"
-                'j' -> "জ"
-                'k' -> "ক"
-                'l' -> "ল"
-                'm' -> "ম"
-                'n' -> "ন"
-                'o' -> "ও"
-                'p' -> "প"
-                'q' -> "ক্ব"
-                'r' -> "র"
-                's' -> "স"
-                't' -> "ত"
-                'u' -> "উ"
-                'v' -> "ভ"
-                'w' -> "ওয়া"
-                'y' -> "ইয়"
-                'z' -> "য"
-                else -> ch.toString()
+object BanglaPhoneticConverter {
+
+    private val exactSacredWords = mapOf(
+        "allaah" to "আল্লাহ", "allah" to "আল্লাহ",
+        "allaahu" to "আল্লাহু", "allahu" to "আল্লাহু",
+        "allaaha" to "আল্লাহা", "allaha" to "আল্লাহা",
+        "allaahi" to "আল্লাহি", "allahi" to "আল্লাহি",
+        "allaahumma" to "আল্লাহুম্মা", "allahumma" to "আল্লাহুম্মা",
+        "lillaahi" to "লিল্লাহি", "lillahi" to "লিল্লাহি",
+        "lillaah" to "লিল্লাহ", "lillah" to "লিল্লাহ",
+        "bismillaahir" to "বিসমিল্লাহির", "bismillaahi" to "বিসমিল্লাহি",
+        "bismillaah" to "বিসমিল্লাহ",
+        "rahmaanir" to "রাহমানির", "rahmaani" to "রাহমানি", "rahmaan" to "রাহমান",
+        "raheem" to "রাহীম", "raheemi" to "রাহীমি", "raheemun" to "রাহীমুন",
+        "alhamdu" to "আলহামদু", "rabbil" to "রাব্বিল",
+        "wa" to "ওয়া", "fee" to "ফী", "fi" to "ফী", "laa" to "লা", "maa" to "মা",
+        "min" to "মিন", "hum" to "হুম", "kum" to "কুম", "huwa" to "হুওয়া",
+        "hiya" to "হিয়া", "inna" to "ইন্না", "innaa" to "ইন্না", "illaa" to "ইল্লা",
+        "qul" to "কুল", "yawmi" to "ইয়াওমি", "yawma" to "ইয়াওমা", "yawmid" to "ইয়াওমিদ",
+        "rabbi" to "রাব্বি", "rabbu" to "রাব্বু", "rabbuka" to "রাব্বুকা",
+        "rabbika" to "রাব্বিকা", "rabbukum" to "রাব্বুকুম",
+        "subhaana" to "সুবহানা", "subhaanallaahi" to "সুবহানাল্লাহি",
+        "subhaanallaah" to "সুবহানাল্লাহ",
+        "akbar" to "আকবার", "akbaru" to "আকবার"
+    )
+
+    private val doubledConjuncts = mapOf(
+        'l' to "ল্ল",
+        'b' to "ব্ব",
+        'm' to "ম্ম",
+        'n' to "ন্ন",
+        't' to "ত্ত",
+        'd' to "দ্দ",
+        's' to "স্স",
+        'k' to "ক্ক",
+        'j' to "জ্জ",
+        'q' to "ক্বক্ব"
+    )
+
+    private val singleConsonants = mapOf(
+        'b' to "ব", 'c' to "স", 'd' to "দ", 'f' to "ফ", 'g' to "গ", 'h' to "হ",
+        'j' to "জ", 'k' to "ক", 'l' to "ল", 'm' to "ম", 'n' to "ন", 'p' to "প",
+        'q' to "ক্ব", 'r' to "র", 's' to "স", 't' to "ত", 'v' to "ভ", 'z' to "য"
+    )
+
+    private val digraphConsonants = mapOf(
+        "sh" to "শ",
+        "kh" to "খ",
+        "gh" to "গ",
+        "th" to "ছ",
+        "dh" to "য",
+        "zh" to "য",
+        "ph" to "ফ",
+        "ch" to "চ"
+    )
+
+    private val tokenSplitRegex = Regex("(\\s+|[.,;:!?()—–-]+)")
+    private val delimiterOnlyRegex = Regex("^(\\s+|[.,;:!?()—–-]+)$")
+
+    /**
+     * Converts standard Quranic Latin transliteration into accurate, native-grade Bangla phonetic
+     * reading aid using proper Bengali dependent vowel signs (কার: া, ি, ী, ু, ূ, ে, ো),
+     * authentic geminate conjuncts (ল্ল, ব্ব, ম্ম, ন্ন, ত্ত, দ্দ), and Arabic phonology.
+     */
+    fun toBanglaPhonetic(latin: String, arabicHint: String = ""): String {
+        if (latin.isBlank()) return ""
+        var s = latin.trim()
+            .replace("ā", "aa").replace("Ā", "Aa")
+            .replace("ī", "ee").replace("Ī", "Ee")
+            .replace("ū", "oo").replace("Ū", "Oo")
+            .replace("ḥ", "h").replace("Ḥ", "H")
+            .replace("ṣ", "s").replace("Ṣ", "S")
+            .replace("ḍ", "d").replace("Ḍ", "D")
+            .replace("ṭ", "t").replace("Ṭ", "T")
+            .replace("ẓ", "z").replace("Ẓ", "Z")
+            .replace("ḏ", "dh").replace("Ḏ", "Dh")
+            .replace("ġ", "gh").replace("Ġ", "Gh")
+            .replace("’", "'").replace("‘", "'").replace("`", "'")
+
+        // Fix known upstream corpus omission where "hudal lilmuttaqeen" lost its initial 'h'
+        if (s.contains("udal lilmuttaqeen", ignoreCase = true) && arabicHint.contains("هُد")) {
+            s = s.replace("udal lilmuttaqeen", "hudal lilmuttaqeen", ignoreCase = true)
+        }
+
+        val out = StringBuilder(s.length * 2)
+        var lastEnd = 0
+        for (match in tokenSplitRegex.findAll(s)) {
+            if (match.range.first > lastEnd) {
+                out.append(convertWord(s.substring(lastEnd, match.range.first)))
             }
-            sb.append(mapped)
-            i++
+            out.append(match.value)
+            lastEnd = match.range.last + 1
+        }
+        if (lastEnd < s.length) {
+            out.append(convertWord(s.substring(lastEnd)))
+        }
+        return out.toString()
+    }
+
+    private fun convertWord(word: String): String {
+        if (word.isEmpty() || delimiterOnlyRegex.matches(word)) return word
+        val low = word.lowercase()
+        exactSacredWords[low]?.let { return it }
+
+        val sb = StringBuilder(word.length * 2)
+        var i = 0
+        val n = low.length
+        var afterConsonant = false
+
+        while (i < n) {
+            val ch = low[i]
+
+            // Apostrophe (Arabic Ayn ع or Hamza ء)
+            if (ch == '\'') {
+                if (i == 0) {
+                    afterConsonant = false
+                } else if (i + 1 < n && low[i + 1] in "aeiou") {
+                    if (afterConsonant) sb.append('\'')
+                    afterConsonant = false
+                } else {
+                    sb.append('\'')
+                    afterConsonant = false
+                }
+                i++
+                continue
+            }
+
+            // Special Arabic geminated "iyyaa" / "iyya" (e.g. Iyyaaka -> ইয়্যাকা)
+            if (low.startsWith("iyyaa", i) || low.startsWith("iyya", i)) {
+                val len = if (low.startsWith("iyyaa", i)) 5 else 4
+                sb.append(if (afterConsonant) "িয়্যা" else "ইয়্যা")
+                afterConsonant = false
+                i += len
+                continue
+            }
+
+            // Vowel combinations -> dependent vowel sign (kar) after consonant, independent vowel otherwise
+            var vStep = 0
+            var indep = ""
+            var kar = ""
+            when {
+                low.startsWith("aaa", i) -> { vStep = 3; indep = "আ"; kar = "া" }
+                low.startsWith("eee", i) -> { vStep = 3; indep = "ঈ"; kar = "ী" }
+                low.startsWith("ooo", i) -> { vStep = 3; indep = "ঊ"; kar = "ূ" }
+                low.startsWith("aa", i) -> { vStep = 2; indep = "আ"; kar = "া" }
+                low.startsWith("ee", i) -> { vStep = 2; indep = "ঈ"; kar = "ী" }
+                low.startsWith("oo", i) -> { vStep = 2; indep = "ঊ"; kar = "ূ" }
+                low.startsWith("ai", i) -> { vStep = 2; indep = "আই"; kar = "াই" }
+                low.startsWith("ay", i) -> {
+                    if (i + 2 < n && low[i + 2] in "aeiouy") {
+                        vStep = 1; indep = "আ"; kar = "া"
+                    } else {
+                        vStep = 2; indep = "আই"; kar = "াই"
+                    }
+                }
+                low.startsWith("au", i) -> { vStep = 2; indep = "আও"; kar = "াও" }
+                low.startsWith("aw", i) -> {
+                    if (i + 2 < n && low[i + 2] in "aeiouw") {
+                        vStep = 1; indep = "আ"; kar = "া"
+                    } else {
+                        vStep = 2; indep = "আও"; kar = "াও"
+                    }
+                }
+                ch == 'a' -> { vStep = 1; indep = "আ"; kar = "া" }
+                ch == 'i' -> { vStep = 1; indep = "ই"; kar = "ি" }
+                ch == 'u' -> { vStep = 1; indep = "উ"; kar = "ু" }
+                ch == 'e' -> { vStep = 1; indep = "এ"; kar = "ে" }
+                ch == 'o' -> { vStep = 1; indep = "ও"; kar = "ো" }
+            }
+
+            if (vStep > 0) {
+                sb.append(if (afterConsonant) kar else indep)
+                afterConsonant = false
+                i += vStep
+                continue
+            }
+
+            // 'w' glide (wa -> ওয়া, ww -> উওয়)
+            if (ch == 'w') {
+                if (i + 1 < n && low[i + 1] == 'w') {
+                    sb.append("উওয়")
+                    afterConsonant = true
+                    i += 2
+                } else {
+                    sb.append("ওয়")
+                    afterConsonant = true
+                    i += 1
+                }
+                continue
+            }
+
+            // 'y' glide (ya -> ইয়া, yu/yoo -> ইউ, yy -> ইয়্য)
+            if (ch == 'y') {
+                if (i + 1 < n && low[i + 1] == 'y') {
+                    sb.append(if (afterConsonant) "্য" else "ইয়্য")
+                    afterConsonant = true
+                    i += 2
+                } else if (!afterConsonant && i + 1 < n && (low[i + 1] == 'u' || low[i + 1] == 'o')) {
+                    sb.append("ইউ")
+                    afterConsonant = false
+                    i += if (low.startsWith("yoo", i)) 3 else 2
+                } else {
+                    sb.append("ইয়")
+                    afterConsonant = true
+                    i += 1
+                }
+                continue
+            }
+
+            // Digraph consonants (sh, kh, gh, th, dh, zh, ph, ch)
+            if (i + 1 < n) {
+                val pair = low.substring(i, i + 2)
+                val dg = digraphConsonants[pair]
+                if (dg != null) {
+                    sb.append(dg)
+                    afterConsonant = true
+                    i += 2
+                    continue
+                }
+            }
+
+            // Geminate (doubled) consonants using native Bengali conjuncts
+            if (i + 1 < n && low[i + 1] == ch && singleConsonants.containsKey(ch)) {
+                sb.append(doubledConjuncts[ch] ?: (singleConsonants[ch] + singleConsonants[ch]))
+                afterConsonant = true
+                i += 2
+                continue
+            }
+
+            // Single consonant
+            val single = singleConsonants[ch]
+            if (single != null) {
+                sb.append(single)
+                afterConsonant = true
+                i += 1
+                continue
+            }
+
+            sb.append(word[i])
+            afterConsonant = false
+            i += 1
         }
         return sb.toString()
     }
 }
+
+/**
+ * Formats Quranic & Dua phonetic transliteration cleanly according to the user's selected AppLanguage
+ * so Bangla, Turkish, Indonesian, Malay, French, Urdu, Arabic, and English speakers all receive
+ * accurate, natural reading guides rather than raw English or broken character substitutions.
+ */
+object QuranTransliterationFormatter {
+
+    fun forAyah(ayah: QuranAyah, language: AppLanguage): String = when (language) {
+        AppLanguage.BANGLA -> ayah.banglaTransliteration.ifBlank {
+            BanglaPhoneticConverter.toBanglaPhonetic(ayah.englishTransliteration, ayah.arabicText)
+        }
+        AppLanguage.ENGLISH -> cleanLatin(ayah.englishTransliteration)
+        AppLanguage.TURKISH -> toTurkishPhonetic(ayah.englishTransliteration)
+        AppLanguage.INDONESIAN, AppLanguage.MALAY -> toIndonesianMalayPhonetic(ayah.englishTransliteration)
+        AppLanguage.FRENCH -> toFrenchPhonetic(ayah.englishTransliteration)
+        AppLanguage.URDU -> cleanLatin(ayah.englishTransliteration)
+        AppLanguage.ARABIC -> ayah.arabicText
+    }
+
+    private fun cleanLatin(latin: String): String =
+        latin.trim().replace("udal lilmuttaqeen", "hudal lilmuttaqeen", ignoreCase = true)
+
+    private fun toTurkishPhonetic(latin: String): String {
+        val s = cleanLatin(latin)
+        if (s.isBlank()) return ""
+        return s
+            .replace("Sh", "Ş").replace("sh", "ş")
+            .replace("Ch", "Ç").replace("ch", "ç")
+            .replace("Gh", "Ğ").replace("gh", "ğ")
+            .replace("Kh", "H").replace("kh", "h")
+            .replace("Dh", "Z").replace("dh", "z")
+            .replace("Th", "S").replace("th", "s")
+            .replace("J", "C").replace("j", "c")
+            .replace("W", "V").replace("w", "v")
+            .replace("aa", "â").replace("ee", "î").replace("oo", "û")
+            .replace("ā", "â").replace("ī", "î").replace("ū", "û")
+            .replace("Q", "K").replace("q", "k")
+    }
+
+    private fun toIndonesianMalayPhonetic(latin: String): String {
+        val s = cleanLatin(latin)
+        if (s.isBlank()) return ""
+        return s
+            .replace("Sh", "Sy").replace("sh", "sy")
+            .replace("Dh", "Dz").replace("dh", "dz")
+            .replace("Th", "Ts").replace("th", "ts")
+            .replace("ee", "ī").replace("oo", "ū").replace("aa", "ā")
+    }
+
+    private fun toFrenchPhonetic(latin: String): String {
+        val s = cleanLatin(latin)
+        if (s.isBlank()) return ""
+        return s
+            .replace("Sh", "Ch").replace("sh", "ch")
+            .replace("oo", "ou").replace("ū", "ou")
+            .replace("ee", "î").replace("ī", "î")
+            .replace("aa", "â").replace("ā", "â")
+            .replace("J", "Dj").replace("j", "dj")
+    }
+}
+
 
 object BundledQuranSurahs {
     private val map: Map<Int, List<QuranAyah>> = mapOf(

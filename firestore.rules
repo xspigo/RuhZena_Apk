@@ -105,18 +105,56 @@ service cloud.firestore {
         'tasbihTotalCount',
         'lastReadSurah',
         'lastReadAyah',
+        'onboardingCompleted',
+        'ageYears',
+        'weightKg',
+        'heightCm',
+        'fitnessLevel',
+        'fitnessGoal',
+        'availableEquipment',
+        'fitnessLimitation',
+        'themeMode',
+        'countryCode',
+        'countryName',
+        'locationName',
+        'latitude',
+        'longitude',
+        'locationTimeZoneId',
+        'prayerCalcMethod',
+        'asrJuristicMethod',
+        'tutorialCompleted',
+        'completedTutorialPagesCsv',
         'createdAt',
         'updatedAt'
       ])
       && data.userId == userId
       && isBoundedString(data.displayName, 80)
       && isBoundedString(data.email, 120)
-      && data.language in ['ENGLISH', 'BANGLA', 'ARABIC']
+      && data.language in ['ENGLISH', 'BANGLA', 'ARABIC', 'URDU', 'TURKISH', 'INDONESIAN', 'MALAY', 'FRENCH']
       && data.characterGender in ['', 'MALE', 'FEMALE']
       && data.hydrationGoalMl is int && data.hydrationGoalMl >= 500 && data.hydrationGoalMl <= 10000
       && data.tasbihTotalCount is int && data.tasbihTotalCount >= 0 && data.tasbihTotalCount <= 10000000
       && data.lastReadSurah is int && data.lastReadSurah >= 1 && data.lastReadSurah <= 114
       && data.lastReadAyah is int && data.lastReadAyah >= 1 && data.lastReadAyah <= 286
+      && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+      && (!('ageYears' in data) || (data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 120))
+      && (!('weightKg' in data) || (data.weightKg is int && data.weightKg >= 0 && data.weightKg <= 300))
+      && (!('heightCm' in data) || (data.heightCm is int && data.heightCm >= 0 && data.heightCm <= 250))
+      && (!('fitnessLevel' in data) || isBoundedString(data.fitnessLevel, 60))
+      && (!('fitnessGoal' in data) || isBoundedString(data.fitnessGoal, 100))
+      && (!('availableEquipment' in data) || isBoundedString(data.availableEquipment, 100))
+      && (!('fitnessLimitation' in data) || isBoundedString(data.fitnessLimitation, 120))
+      && (!('themeMode' in data) || isBoundedString(data.themeMode, 40))
+      && (!('countryCode' in data) || isBoundedString(data.countryCode, 8))
+      && (!('countryName' in data) || isBoundedString(data.countryName, 80))
+      && (!('locationName' in data) || isBoundedString(data.locationName, 120))
+      && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+      && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+      && (!('locationTimeZoneId' in data) || isBoundedString(data.locationTimeZoneId, 64))
+      && (!('prayerCalcMethod' in data) || isBoundedString(data.prayerCalcMethod, 40))
+      && (!('asrJuristicMethod' in data) || isBoundedString(data.asrJuristicMethod, 24))
+      && (!('tutorialCompleted' in data) || data.tutorialCompleted is bool)
+      && (!('completedTutorialPagesCsv' in data) || isBoundedString(data.completedTutorialPagesCsv, 600))
       && isValidTimestamp(data.createdAt)
       && isValidTimestamp(data.updatedAt);
     }
@@ -273,6 +311,145 @@ service cloud.firestore {
       && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidAiSession(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'sessionId',
+        'title',
+        'preview',
+        'isPinned',
+        'isTitleAiGenerated',
+        'createdAtMs',
+        'updatedAtMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'sessionId',
+        'title',
+        'preview',
+        'isPinned',
+        'isTitleAiGenerated',
+        'createdAtMs',
+        'updatedAtMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.sessionId, 120)
+      && isNonEmptyString(data.title, 120)
+      && isBoundedString(data.preview, 220)
+      && data.isPinned is bool
+      && data.isTitleAiGenerated is bool
+      && data.createdAtMs is int && data.createdAtMs >= 0
+      && data.updatedAtMs is int && data.updatedAtMs >= 0
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiMessage(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'sessionId',
+        'role',
+        'text',
+        'mode',
+        'timestampMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'sessionId',
+        'role',
+        'text',
+        'mode',
+        'timestampMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.sessionId, 120)
+      && data.role in ['user', 'assistant']
+      && isNonEmptyString(data.text, 24000)
+      && data.mode in ['COMPANION', 'SCHOLAR']
+      && data.timestampMs is int && data.timestampMs >= 0
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiMemory(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'category',
+        'factKey',
+        'factValue',
+        'importance',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'category',
+        'factKey',
+        'factValue',
+        'importance',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.category, 40)
+      && isNonEmptyString(data.factKey, 120)
+      && isNonEmptyString(data.factValue, 600)
+      && data.importance is int && data.importance >= 1 && data.importance <= 5
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTasbihRecord(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'presetId',
+        'titleEn',
+        'titleBn',
+        'arabicText',
+        'targetCount',
+        'currentCount',
+        'totalCount',
+        'completedCycles',
+        'lastDateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'presetId',
+        'titleEn',
+        'titleBn',
+        'arabicText',
+        'targetCount',
+        'currentCount',
+        'totalCount',
+        'completedCycles',
+        'lastDateKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && isNonEmptyString(data.presetId, 80)
+      && isNonEmptyString(data.titleEn, 120)
+      && isBoundedString(data.titleBn, 120)
+      && isBoundedString(data.arabicText, 600)
+      && data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 10000
+      && data.currentCount is int && data.currentCount >= 0 && data.currentCount <= 10000
+      && data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 10000000
+      && data.completedCycles is int && data.completedCycles >= 0 && data.completedCycles <= 1000000
+      && isBoundedString(data.lastDateKey, 16)
+      && isValidTimestamp(data.createdAt)
+      && isValidTimestamp(data.updatedAt);
+    }
+
     // ---------------------------------------------------------
     // User Profile & Private Subcollections
     // ---------------------------------------------------------
@@ -296,6 +473,25 @@ service cloud.firestore {
                          'tasbihTotalCount',
                          'lastReadSurah',
                          'lastReadAyah',
+                         'onboardingCompleted',
+                         'ageYears',
+                         'weightKg',
+                         'heightCm',
+                         'fitnessLevel',
+                         'fitnessGoal',
+                         'availableEquipment',
+                         'fitnessLimitation',
+                         'themeMode',
+                         'countryCode',
+                         'countryName',
+                         'locationName',
+                         'latitude',
+                         'longitude',
+                         'locationTimeZoneId',
+                         'prayerCalcMethod',
+                         'asrJuristicMethod',
+                         'tutorialCompleted',
+                         'completedTutorialPagesCsv',
                          'updatedAt'
                        ]);
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -407,6 +603,99 @@ service cloud.firestore {
                            'updatedAt'
                          ]);
         allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      match /ai_sessions/{sessionDocId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sessionDocId);
+        allow create: if isOwner(userId)
+                      && isValidId(sessionDocId)
+                      && isValidAiSession(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(sessionDocId)
+                      && isValidAiSession(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().sessionId == existing().sessionId
+                      && incoming().createdAtMs == existing().createdAtMs
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title',
+                           'preview',
+                           'isPinned',
+                           'isTitleAiGenerated',
+                           'updatedAtMs',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(sessionDocId);
+      }
+
+      match /ai_messages/{messageDocId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(messageDocId);
+        allow create: if isOwner(userId)
+                      && isValidId(messageDocId)
+                      && isValidAiMessage(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(messageDocId)
+                      && isValidAiMessage(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().sessionId == existing().sessionId
+                      && incoming().role == existing().role
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'text',
+                           'mode',
+                           'timestampMs',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(messageDocId);
+      }
+
+      match /ai_memories/{memoryDocId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(memoryDocId);
+        allow create: if isOwner(userId)
+                      && isValidId(memoryDocId)
+                      && isValidAiMemory(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(memoryDocId)
+                      && isValidAiMemory(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().factKey == existing().factKey
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'category',
+                           'factValue',
+                           'importance',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(memoryDocId);
+      }
+
+      match /tasbih_records/{recordDocId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(recordDocId);
+        allow create: if isOwner(userId)
+                      && isValidId(recordDocId)
+                      && isValidTasbihRecord(incoming(), userId);
+        allow update: if isOwner(userId)
+                      && isValidId(recordDocId)
+                      && isValidTasbihRecord(incoming(), userId)
+                      && incoming().userId == existing().userId
+                      && incoming().presetId == existing().presetId
+                      && incoming().createdAt == existing().createdAt
+                      && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'titleEn',
+                           'titleBn',
+                           'arabicText',
+                           'targetCount',
+                           'currentCount',
+                           'totalCount',
+                           'completedCycles',
+                           'lastDateKey',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(recordDocId);
       }
     }
   }
